@@ -1,0 +1,86 @@
+---
+import type { HTMLAttributes } from "astro/types";
+import type { PortableTextBlock } from "emdash";
+import { Prose, type TermListItem } from "@components/content";
+import type { BreadcrumbItemData } from "@components/navigation";
+import type { PostCardDataProps, PostMetaAuthor, PostPublishedValue } from "@components/post";
+import type { SiteLocale } from "@site/config/locale";
+import { getPresentationCopy } from "@site/config/presentation-copy";
+import { legacyDetailDateLabel, legacyDetailCopy } from "@site/config/legacy-detail-labels";
+import LegacyDetailShare from "./LegacyDetailShare.astro";
+import LegacyDetailBanner from "./LegacyDetailBanner.astro";
+import "../../styles/legacy-entry-detail.css";
+
+interface Labels {
+  breadcrumbs: string; post: string; author: string; published: string; readingTime: string;
+  readingTimeUnit: string; category: string; tags: string; inThisPost: string;
+  tocLabel: string; latestPosts: string; downloadHere: string;
+}
+interface Props {
+  locale: SiteLocale;
+  title: string; excerpt?: string | null;
+  titleEdit?: HTMLAttributes<"h1">; summaryEdit?: HTMLAttributes<"p">;
+  content?: PortableTextBlock[]; contentEdit?: HTMLAttributes<"div">;
+  breadcrumbs?: readonly BreadcrumbItemData[];
+  authors?: readonly PostMetaAuthor[]; published?: PostPublishedValue; readingTime?: number;
+  categories?: readonly TermListItem[]; tags?: readonly TermListItem[];
+  relatedPosts?: readonly PostCardDataProps[];
+  originalUrl?: string | null; documentUrl?: string | null; documentFilename?: string | null;
+  labels: Labels;
+  shareUrl: string; shareLabels: { group: string; facebook: string; x: string; linkedin: string };
+}
+const {
+  locale, title, excerpt, titleEdit = {}, summaryEdit = {}, content = [], contentEdit = {},
+  breadcrumbs = [], authors = [], published, relatedPosts = [], originalUrl, documentUrl, documentFilename,
+  categories = [], tags = [],
+  labels, shareUrl, shareLabels,
+} = Astro.props;
+const copy = getPresentationCopy(locale).details;
+const archiveTitle = breadcrumbs[1]?.label ?? labels.post;
+const downloadText = locale === "en" ? "Download Here" : labels.downloadHere;
+const detailCopy = legacyDetailCopy[locale];
+const suggestedTerms = (tags.length > 0 ? tags : categories).filter((term, index, all) => all.findIndex((candidate) => candidate.href === term.href) === index);
+---
+
+<article class="drb-legacy-detail drb-legacy-detail--post">
+  <LegacyDetailBanner heading={archiveTitle} {breadcrumbs} label={labels.breadcrumbs} />
+  <div class="drb-legacy-detail-inner drb-legacy-detail-container">
+    <header class="drb-legacy-detail-heading">
+      <h1 {...titleEdit}>{title}</h1>
+      <div class="drb-legacy-detail-byline">
+        {authors.length > 0 && <span class="drb-legacy-detail-meta"><span class="drb-legacy-detail-meta-label">{labels.author}:</span> <span class="drb-legacy-detail-meta-value">{authors.map((author) => author.displayName).join(", ")}</span></span>}
+        {published && <span class="drb-legacy-detail-meta"><span class="drb-legacy-detail-meta-label">{legacyDetailDateLabel[locale]}:</span> <time class="drb-legacy-detail-meta-value" datetime={published.datetime}>{published.label}</time></span>}
+        {documentUrl ? (
+          <a class="drb-legacy-detail-download" href={documentUrl} download={documentFilename ?? undefined} target="_blank" rel="noopener noreferrer">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v12m-4.5-4.5L12 14l4.5-4.5M3 16v5h18v-5" /></svg>
+            <span>{downloadText}</span>
+          </a>
+        ) : (
+          <a class="drb-legacy-detail-download" href="#contact-home">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v12m-4.5-4.5L12 14l4.5-4.5M3 16v5h18v-5" /></svg>
+            <span>{downloadText}</span>
+          </a>
+        )}
+      </div>
+    </header>
+
+    <div class="drb-legacy-detail-main">
+      {content.length > 0
+        ? <Prose id="post-content" content={content} data-toc-content scale="large" {...contentEdit} />
+        : excerpt
+          ? <p class="drb-legacy-detail-abstract" {...summaryEdit}>{excerpt}</p>
+          : <p class="drb-legacy-detail-empty">{copy.postEmpty}</p>}
+
+      {suggestedTerms.length > 0 && <nav class="drb-legacy-detail-topics" aria-label={labels.tags}>
+        <span>{detailCopy.topics}</span>
+        {suggestedTerms.map((term) => <a href={term.href}>{term.label}</a>)}
+      </nav>}
+      <LegacyDetailShare {locale} url={shareUrl} {title} label={shareLabels.group} ariaLabels={shareLabels} />
+      {relatedPosts.length > 0 && <section class="drb-legacy-detail-related" aria-label={detailCopy.otherPosts}>
+        <h2>{detailCopy.otherPosts}</h2>
+        <ul>{relatedPosts.map((post) => <li><a href={post.href}>{post.title} <span aria-hidden="true">↗</span></a></li>)}</ul>
+      </section>}
+      {originalUrl && <p class="drb-legacy-detail-original"><a href={originalUrl} target="_blank" rel="noopener noreferrer">{copy.originalSource}</a></p>}
+    </div>
+  </div>
+</article>

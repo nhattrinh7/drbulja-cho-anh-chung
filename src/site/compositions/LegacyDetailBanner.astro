@@ -1,0 +1,33 @@
+---
+import type { BreadcrumbItemData } from "@components/navigation";
+
+interface Props {
+  heading: string;
+  breadcrumbs: readonly BreadcrumbItemData[];
+  label: string;
+}
+
+const { heading, breadcrumbs, label } = Astro.props;
+---
+
+<section class="drb-legacy-detail-banner" aria-label={label}>
+  <div class="drb-legacy-detail-container">
+    <p class="drb-legacy-detail-banner-title">{heading}</p>
+    {breadcrumbs.length > 0 && (
+      <nav class="drb-legacy-detail-breadcrumbs" aria-label={label}>
+        <ol>
+          {breadcrumbs.map((item, index) => {
+            const current = index === breadcrumbs.length - 1;
+            return (
+              <li>
+                {item.href && !current
+                  ? <a href={item.href}>{item.label}</a>
+                  : <span aria-current={current ? "page" : undefined}>{item.label}</span>}
+              </li>
+            );
+          })}
+        </ol>
+      </nav>
+    )}
+  </div>
+</section>

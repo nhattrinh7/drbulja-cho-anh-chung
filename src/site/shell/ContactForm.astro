@@ -1,0 +1,369 @@
+---
+import type { SiteLocale } from "@site/config/locale";
+import { getPresentationCopy } from "@site/config/presentation-copy";
+
+interface Props {
+	locale: SiteLocale;
+	turnstileSiteKey: string;
+	idPrefix?: string;
+}
+
+const {
+	locale,
+	turnstileSiteKey,
+	idPrefix = "contact",
+} = Astro.props;
+
+const fieldId = (field: string) =>
+	`${idPrefix}-${field}`;
+const copy = getPresentationCopy(locale).contact;
+---
+
+<form
+	class="drb-contact-form"
+	data-contact-form
+	action="/api/contact"
+	method="post"
+	data-verification={copy.verification}
+	data-sending={copy.sending}
+	data-error={copy.error}
+	data-success={copy.success}
+>
+	<input type="hidden" name="locale" value={locale} />
+	<div class="drb-contact-grid">
+		<div class="drb-contact-field">
+			<label
+				class="sr-only"
+				for={fieldId("name")}
+			>
+				{copy.name}
+			</label>
+
+			<input
+				id={fieldId("name")}
+				autocomplete="name"
+				maxlength="100"
+				name="name"
+				placeholder={copy.name}
+				required
+			/>
+		</div>
+
+		<div class="drb-contact-field">
+			<label
+				class="sr-only"
+				for={fieldId("phone")}
+			>
+				{copy.phone}
+			</label>
+
+			<input
+				id={fieldId("phone")}
+				type="tel"
+				autocomplete="tel"
+				maxlength="60"
+				name="phone"
+				placeholder={copy.phone}
+			/>
+		</div>
+
+		<div class="drb-contact-field drb-contact-field--full">
+			<label
+				class="sr-only"
+				for={fieldId("email")}
+			>
+				{copy.email}
+			</label>
+
+			<input
+				id={fieldId("email")}
+				type="email"
+				autocomplete="email"
+				maxlength="120"
+				name="email"
+				placeholder={copy.email}
+				required
+			/>
+		</div>
+
+		<div class="drb-contact-field drb-contact-field--full">
+			<label
+				class="sr-only"
+				for={fieldId("message")}
+			>
+				{copy.message}
+			</label>
+
+			<textarea
+				id={fieldId("message")}
+				name="message"
+				maxlength="5000"
+				minlength="2"
+				placeholder={copy.message}
+				required
+			></textarea>
+		</div>
+
+		<label
+			class="drb-contact-consent drb-contact-grid-span"
+			for={fieldId("notify")}
+		>
+			<input
+				id={fieldId("notify")}
+				name="email_notifications"
+				type="checkbox"
+				checked
+			/>
+
+			<span>
+				{copy.consent}
+			</span>
+		</label>
+
+		<div class="drb-contact-turnstile drb-contact-grid-span">
+			<div
+				data-contact-turnstile
+				data-sitekey={turnstileSiteKey}
+			></div>
+		</div>
+	</div>
+
+	<div class="drb-contact-submit">
+		<button type="submit">
+			{copy.submit}
+		</button>
+	</div>
+
+	<p
+		class="drb-contact-status"
+		data-contact-status
+		aria-live="polite"
+		role="status"
+	></p>
+</form>
+
+
+
+<script>
+	type ContactResponse = {
+		ok?: boolean;
+		message?: string;
+	};
+
+	type TurnstileApi = {
+		render: (
+			container: HTMLElement | string,
+			options: { sitekey: string; action: string; theme: "auto"; size: "flexible" },
+		) => string;
+		getResponse: (widgetId: string) => string;
+		reset: (widgetId: string) => void;
+	};
+
+	type TurnstileWindow = typeof window & { turnstile?: TurnstileApi };
+
+	const waitForTurnstile = async (): Promise<TurnstileApi> => {
+		const startedAt = Date.now();
+		while (Date.now() - startedAt <= 10_000) {
+			const api = (window as TurnstileWindow).turnstile;
+			if (api) return api;
+			await new Promise<void>((resolve) => window.setTimeout(resolve, 100));
+		}
+		throw new Error("Turnstile failed to load.");
+	};
+
+	document
+		.querySelectorAll<HTMLFormElement>(
+			"[data-contact-form]",
+		)
+		.forEach((form) => {
+			if (
+				form.dataset.contactBound === "true"
+			) {
+				return;
+			}
+
+			form.dataset.contactBound = "true";
+
+			const submitButton =
+				form.querySelector<HTMLButtonElement>(
+					'button[type="submit"]',
+				);
+
+			const status =
+				form.querySelector<HTMLElement>(
+					"[data-contact-status]",
+				);
+
+			const turnstileContainer =
+				form.querySelector<HTMLElement>(
+					"[data-contact-turnstile]",
+				);
+
+			let turnstileWidgetId: string | null = null;
+			let turnstileRenderPromise: Promise<string> | null = null;
+
+			const ensureContactTurnstile = async (): Promise<string> => {
+				if (turnstileWidgetId) return turnstileWidgetId;
+				if (turnstileRenderPromise) return turnstileRenderPromise;
+				if (!turnstileContainer?.dataset.sitekey) throw new Error("Turnstile sitekey is unavailable.");
+
+				turnstileRenderPromise = waitForTurnstile().then((api) => {
+					turnstileWidgetId = api.render(turnstileContainer, {
+						sitekey: turnstileContainer.dataset.sitekey || "",
+						action: "contact",
+						theme: "auto",
+						size: "flexible",
+					});
+					return turnstileWidgetId;
+				}).finally(() => {
+					turnstileRenderPromise = null;
+				});
+
+				return turnstileRenderPromise;
+			};
+
+			void ensureContactTurnstile().catch((error) => {
+				console.warn("[contact-ui] Could not prepare Turnstile:", error);
+			});
+
+			const setStatus = (
+				message: string,
+				state:
+					| "idle"
+					| "success"
+					| "error" = "idle",
+			) => {
+				if (!status) return;
+
+				status.textContent = message;
+				status.dataset.state = state;
+			};
+
+			form.addEventListener(
+				"submit",
+				async (event) => {
+					event.preventDefault();
+
+					if (
+						form.dataset.submitting ===
+						"true"
+					) {
+						return;
+					}
+
+					if (!form.reportValidity()) {
+						return;
+					}
+
+					const data = new FormData(form);
+
+					let turnstileToken = "";
+					try {
+						const api = await waitForTurnstile();
+						const widgetId = await ensureContactTurnstile();
+						turnstileToken = api.getResponse(widgetId).trim();
+					} catch (error) {
+						console.warn("[contact-ui] Could not read Turnstile token:", error);
+					}
+
+					if (!turnstileToken) {
+						setStatus(
+							form.dataset.verification || "Please complete the verification.",
+							"error",
+						);
+						return;
+					}
+
+					data.set("cf-turnstile-response", turnstileToken);
+
+					form.dataset.submitting = "true";
+					form.setAttribute(
+						"aria-busy",
+						"true",
+					);
+
+					const originalButtonText =
+						submitButton?.textContent ??
+						"Submit";
+
+					if (submitButton) {
+						submitButton.disabled = true;
+						submitButton.textContent =
+							form.dataset.sending || "Sending...";
+					}
+
+					setStatus("");
+
+					try {
+						const response = await fetch(
+							form.action,
+							{
+								method: "POST",
+								body: data,
+								headers: {
+									Accept:
+										"application/json",
+								},
+							},
+						);
+
+						const result =
+							(await response
+								.json()
+								.catch(
+									() => null,
+								)) as ContactResponse | null;
+
+						if (
+							!response.ok ||
+							!result?.ok
+						) {
+							throw new Error(
+								form.dataset.error || "Something went wrong. Please try again.",
+							);
+						}
+
+						form.reset();
+
+						setStatus(
+							form.dataset.success || "Thank you. Your message has been sent.",
+							"success",
+						);
+					} catch (error) {
+						const message =
+							error instanceof Error
+								? error.message
+								: form.dataset.error || "Something went wrong. Please try again.";
+
+						setStatus(
+							message,
+							"error",
+						);
+					} finally {
+						/*
+						 * Turnstile tokens are single-use.
+						 * Generate a fresh token for the next attempt.
+						 */
+						if (turnstileWidgetId) {
+							(window as TurnstileWindow).turnstile?.reset(turnstileWidgetId);
+						}
+
+						form.dataset.submitting =
+							"false";
+
+						form.removeAttribute(
+							"aria-busy",
+						);
+
+						if (submitButton) {
+							submitButton.disabled =
+								false;
+
+							submitButton.textContent =
+								originalButtonText;
+						}
+					}
+				},
+			);
+		});
+</script>

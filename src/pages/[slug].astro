@@ -1,0 +1,174 @@
+---
+import { decodeSlug, getEmDashCollection, getEmDashEntry, getSeoMeta } from "emdash";
+import Base from "@layouts/Base.astro";
+import { resolveMediaUrl } from "@components/media";
+import { loadSiteIdentity } from "@queries/site-identity";
+import PageDetail from "@site/compositions/PageDetail.astro";
+import ScientificAboutPage from "@site/compositions/ScientificAboutPage.astro";
+import { DEFAULT_SITE_LOCALE, resolveSiteLocale } from "@site/config/locale";
+import { getSiteMessages } from "@site/config/messages";
+import {
+  entryHref,
+  homeHref,
+  internalEntryPath,
+  isStructuralPublicPath,
+  legacyOriginalUrlCandidates,
+  publicHrefPathname, isCanonicalPublicPath,
+  localizePublicHref,
+} from "@site/config/url-policy";
+
+const locale = resolveSiteLocale(Astro.currentLocale);
+const messages = getSiteMessages(locale);
+const slug = decodeSlug(Astro.params.slug);
+if (!slug) return new Response(null, { status: 404 });
+
+// Structural routes are owned by their physical files. This root route owns
+// Pages plus the one-segment WordPress compatibility namespace.
+if (isStructuralPublicPath(`/${slug}`)) return new Response(null, { status: 404 });
+
+const currentPageResult = await getEmDashEntry("pages", slug, { locale });
+if (currentPageResult.error) {
+  console.error(`[page:${locale}:${slug}] Failed to load page:`, currentPageResult.error);
+  return new Response("Unable to load page", { status: 500 });
+}
+if (Astro.cache?.enabled) Astro.cache.set(currentPageResult.cacheHint);
+
+const currentPage = currentPageResult.fallbackLocale ? null : currentPageResult.entry;
+let resolvedPage = currentPage;
+
+if (locale === DEFAULT_SITE_LOCALE) {
+  const originalUrlCandidates = legacyOriginalUrlCandidates(Astro.originPathname);
+  const [pageLookup, postLookup, productLookup] = await Promise.all([
+    getEmDashCollection("pages", {
+      locale,
+      status: "published",
+      where: { original_url: originalUrlCandidates },
+      limit: 2,
+    }),
+    getEmDashCollection("posts", {
+      locale,
+      status: "published",
+      where: { original_url: originalUrlCandidates },
+      limit: 2,
+    }),
+    getEmDashCollection("products", {
+      locale,
+      status: "published",
+      where: { original_url: originalUrlCandidates },
+      limit: 2,
+    }),
+  ]);
+
+  if (pageLookup.error || postLookup.error || productLookup.error) {
+    console.error(`[legacy-entry:${locale}:${Astro.originPathname}] Failed to resolve legacy URL`, {
+      pageError: pageLookup.error,
+      postError: postLookup.error,
+      productError: productLookup.error,
+    });
+    return new Response("Unable to resolve legacy URL", { status: 500 });
+  }
+
+  if (Astro.cache?.enabled) {
+    Astro.cache.set(pageLookup.cacheHint);
+    Astro.cache.set(postLookup.cacheHint);
+    Astro.cache.set(productLookup.cacheHint);
+  }
+
+  const candidates = [
+    ...(currentPage ? [{ collection: "pages" as const, entry: currentPage, source: "current" as const }] : []),
+    ...pageLookup.entries.map((entry) => ({ collection: "pages" as const, entry, source: "legacy" as const })),
+    ...postLookup.entries.map((entry) => ({ collection: "posts" as const, entry, source: "legacy" as const })),
+    ...productLookup.entries.map((entry) => ({ collection: "products" as const, entry, source: "legacy" as const })),
+  ];
+
+  // A Page found both by current slug and by its own original_url is one owner.
+  const uniqueCandidates = Array.from(
+    new Map(candidates.map((candidate) => [`${candidate.collection}:${candidate.entry.id}`, candidate])).values(),
+  );
+
+  if (uniqueCandidates.length > 1) {
+    console.error(
+      `[legacy-entry:${locale}:${Astro.originPathname}] Public URL collision`,
+      uniqueCandidates.map(({ collection, entry, source }) => ({
+        collection,
+        id: entry.id,
+        source,
+        originalUrl: entry.data.original_url,
+      })),
+    );
+    return new Response("Public URL collision", { status: 500 });
+  }
+
+  const match = uniqueCandidates[0];
+  if (!match) return new Response(null, { status: 404 });
+
+  if (match.collection === "pages") {
+    if (!currentPage || currentPage.id !== match.entry.id) {
+      return Astro.rewrite(`${internalEntryPath("pages", match.entry.id)}${Astro.url.search}`);
+    }
+    resolvedPage = currentPage;
+  } else {
+    return Astro.rewrite(`${internalEntryPath(match.collection, match.entry.id)}${Astro.url.search}`);
+  }
+} else if (!resolvedPage) {
+  return new Response(null, { status: 404 });
+}
+
+if (!resolvedPage) return new Response(null, { status: 404 });
+
+const pageHref = entryHref("pages", resolvedPage, locale);
+const canonicalPathname = publicHrefPathname(pageHref);
+if (!isCanonicalPublicPath(Astro.originPathname, canonicalPathname)) {
+  return Astro.redirect(`${pageHref}${Astro.url.search}`, 308);
+}
+
+const identityResult = await loadSiteIdentity();
+if (Astro.cache?.enabled) Astro.cache.set(identityResult.cacheHint);
+const featuredImageUrl = resolveMediaUrl(resolvedPage.data.featured_image, Astro.url.origin);
+const seo = getSeoMeta(resolvedPage, {
+  siteTitle: identityResult.identity.siteTitle,
+  siteUrl: Astro.url.origin,
+  path: canonicalPathname,
+  defaultOgImage: featuredImageUrl,
+});
+const breadcrumbs = [
+  { label: messages.shell.home, href: homeHref(locale) },
+  { label: resolvedPage.data.title, href: pageHref },
+];
+const variant = resolvedPage.data.template === "Landing" ? "landing" : "default";
+const isScientificAbout = (resolvedPage.data.layout ?? []).some((block) => block._type === "timeline") && (resolvedPage.data.layout ?? []).some((block) => block._type === "education_grid");
+const scientificAboutHrefs: Record<string, string> = {};
+if (isScientificAbout) {
+  const aboutLayout = resolvedPage.data.layout ?? [];
+  const rawHrefs = aboutLayout.flatMap((block) => {
+    if (block._type === "profile_hero") return block.primary_cta_url ? [block.primary_cta_url] : [];
+    if (block._type === "card_grid") return block.cta_url ? [block.cta_url] : [];
+    if (block._type === "link_panel") return (block.items ?? []).map((item) => item.url).filter(Boolean);
+    return [];
+  });
+  for (const href of rawHrefs) scientificAboutHrefs[href] = localizePublicHref(href, locale);
+}
+---
+
+<Base scientificPage={isScientificAbout ? "about" : null} title={seo.title} pageTitle={seo.ogTitle} description={seo.description} image={seo.ogImage} canonical={seo.canonical} robots={seo.robots} content={{ collection: "pages", id: resolvedPage.data.id, slug: resolvedPage.id }}>
+  {isScientificAbout ? (
+    <ScientificAboutPage layout={resolvedPage.data.layout ?? []} layoutEdit={resolvedPage.edit.layout} {locale} homeHref={homeHref(locale)} pageTitle={resolvedPage.data.title} hrefs={scientificAboutHrefs} />
+  ) : (
+    <PageDetail
+      title={resolvedPage.data.title}
+      excerpt={resolvedPage.data.excerpt}
+      titleEdit={resolvedPage.edit.title}
+      summaryEdit={resolvedPage.edit.excerpt}
+      featuredImage={resolvedPage.data.featured_image}
+      featuredImageEdit={resolvedPage.edit.featured_image}
+      content={resolvedPage.data.content ?? []}
+      contentEdit={resolvedPage.edit.content}
+      layout={resolvedPage.data.layout ?? []}
+      layoutEdit={resolvedPage.edit.layout}
+      {variant}
+      {breadcrumbs}
+      labels={messages.pages}
+      {locale}
+    />
+  )}
+</Base>

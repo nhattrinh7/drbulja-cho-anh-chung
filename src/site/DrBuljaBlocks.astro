@@ -1,0 +1,294 @@
+---
+import { FieldImage } from "@components/media";
+import type { HTMLAttributes } from "astro/types";
+import type { MediaValue } from "emdash";
+import type { PageLayoutBlock } from "../../emdash-env";
+import { Prose } from "@components/content";
+import { localizePublicHref } from "@site/config/url-policy";
+import type { SiteLocale } from "@site/config/locale";
+import { getPresentationCopy } from "@site/config/presentation-copy";
+import ArchiveHero from "./ArchiveHero.astro";
+import ExpertiseSection from './ExpertiseSection.astro'
+
+export interface CuratedEntryView {
+  collection: "posts" | "products" | "services";
+  slug: string;
+  title: string;
+  excerpt?: string | null;
+  href: string;
+  image?: MediaValue | string | null;
+  meta?: string | null;
+}
+interface Props extends HTMLAttributes<"div"> {
+  blocks?: readonly PageLayoutBlock[] | null;
+  locale: SiteLocale;
+  variant?: "home" | "about" | "default";
+  curatedEntries?: Readonly<Record<string, CuratedEntryView>>;
+}
+const { blocks: rawBlocks, locale, variant = "default", curatedEntries = {}, class: className, ...rest } = Astro.props;
+const blocks = rawBlocks ?? [];
+const copy = getPresentationCopy(locale).blocks;
+const href = (value?: string | null) => value ? localizePublicHref(value, locale) : undefined;
+const curatedKey = (collection: string, slug: string) => `${collection}:${slug}`;
+const aboutHeroChips = variant === "about" ? blocks.find((b) => b._type === "editorial_split")?.tags ?? [] : [];
+const aboutProfileStats = variant === "about" ? blocks.find((b) => b._type === "stats") : undefined;
+const splitHeadline = (value: string, token: string): [string, string] => {
+  const at = value.indexOf(token);
+  return at < 0 ? [value, ""] : [value.slice(0, at), value.slice(at)];
+};
+---
+<div class:list={["dr-blocks", "dr-blocks--" + variant, className]} {...rest}>
+  {blocks.map((block) => {
+    if (block._type === "profile_hero") {
+      if (variant === "about") return (
+        <section class="about-new-intro">
+          <div class="shell about-new-layout">
+            <div class="about-new-copy">
+              {block.eyebrow && <div class="eyebrow"><span>{copy.profileBio}</span>{block.role ?? block.eyebrow.replace(/^PROFILE & BIO\s*/, "")}</div>}
+              {block.summary && <p class="about-kicker">{block.summary}</p>}
+              <h1>{[copy.personWork, "The person and the work."].some((token) => block.title.includes(token)) ? (() => { const token = [copy.personWork, "The person and the work."].find((value) => block.title.includes(value))!; return <>{block.title.replace(token, "").trim()}<br/><em>{token}</em></>; })() : block.title}</h1>
+              {block.subtitle && <p class="about-intro">{block.subtitle}</p>}
+              {aboutHeroChips.length > 0 && <div class="about-chips">{aboutHeroChips.map((chip) => <span>{chip.label}</span>)}</div>}
+              {block.primary_cta_label && block.primary_cta_url && <a class="inline-link" href={href(block.primary_cta_url)}>{block.primary_cta_label}</a>}
+            </div>
+            {block.image && <figure class="about-new-portrait"><FieldImage image={block.image} /><figcaption>{block.meta_secondary ?? copy.portraitFallback}</figcaption></figure>}
+          </div>
+        </section>
+      );
+      return (
+        <section class="home-hero">
+          <div class="hero-waves" aria-hidden="true"><svg viewBox="0 0 840 640" preserveAspectRatio="xMidYMid slice" fill="none"><path d="M-20 465L126 465L184 404H286L336 468H466L532 333H655L800 333"/><path d="M-20 523H138L212 578H360L446 449H604L714 512H860"/><path d="M430 120L521 120L572 165H665L734 83H830"/><circle cx="184" cy="404" r="6"/><circle cx="532" cy="333" r="6"/><circle cx="734" cy="83" r="7"/></svg></div>
+          <div class="shell hero-layout">
+            <div class="hero-content">
+              {block.eyebrow && <span class="hero-strap">{block.eyebrow}</span>}
+              <h1 class="home-hero-headline"><span class="hero-title-primary">{block.title}</span>{block.subtitle && <em class="hero-title-name">{block.subtitle}</em>}</h1>
+              {block.role && <div class="hero-bio-line"><span class="line-mark"></span><span>{block.role}</span></div>}
+              {block.summary && <p>{block.summary}</p>}
+              <div class="hero-buttons">
+                {block.primary_cta_label && block.primary_cta_url && <a class="button orange" href={href(block.primary_cta_url)}>{block.primary_cta_label}</a>}
+                {block.secondary_cta_label && block.secondary_cta_url && <a class="button ghost" href={href(block.secondary_cta_url)}>{block.secondary_cta_label}</a>}
+              </div>
+              <div class="hero-facts" aria-label={copy.highlights}>
+                <div><b>20+</b><span>{copy.yearsResearch}</span></div>
+                <div><b>70+</b><span>{copy.filedPatents}</span></div>
+                <div><b>70+</b><span>{copy.peerPublications}</span></div>
+              </div>
+            </div>
+            <div class="hero-portrait-wrap">
+              <div class="portrait-ring ring-a"></div><div class="portrait-ring ring-b"></div>
+              {block.image && <div class="hero-portrait-frame"><FieldImage image={block.image} /></div>}
+              {block.meta_primary && <div class="portrait-overlay"><span>{block.meta_primary.split(/\s+PhD\b/i)[0]}</span><span>{block.meta_primary.match(/PhD.*$/i)?.[0] ?? ""}</span></div>}
+              {block.meta_secondary && <div class="portrait-signal">{block.meta_secondary}<span class="pulse-dot"></span></div>}
+            </div>
+          </div>
+          <div class="shell hero-base"><span>{copy.independentJournal}</span><span>{copy.scrollExplore}</span></div>
+        </section>
+      );
+    }
+    if (block._type === 'expertise') return <ExpertiseSection value={block} />
+    if (block._type === "editorial_split") {
+      if (variant === "about") return (
+        <section class="about-manifesto"><div class="shell about-manifesto-grid">
+          <div><span class="section-serial">01 / {copy.professionalProfile}</span><h2>{block.heading}</h2></div>
+          <div class="manifesto-prose">
+            {block.body && <p>{block.body.split(/\n\n\* /)[0]}</p>}
+            {aboutProfileStats?._type === "stats" && <div class="manifesto-stats">
+              {(aboutProfileStats.items ?? []).map((item) => <div><b>{item.value}</b><small>{item.label}</small></div>)}
+            </div>}
+            {block.body?.includes("\n\n* ") && <p class="source-note">* {block.body.split(/\n\n\* /).slice(1).join("\n\n* ")}</p>}
+          </div>
+        </div></section>
+      );
+      const [first, last] = splitHeadline(block.heading, "A lifetime");
+      return (
+        <section class="profile-section home-bio-preview" id="profile"><div class="shell bio-preview-layout">
+          <div class="bio-preview-top">
+            {block.eyebrow && <div class="eyebrow"><span>{block.eyebrow.match(/^\d+/)?.[0] || "01"}</span>{block.eyebrow.replace(/^\d+\s*/, "")}</div>}
+            <h2>{first}{last && <em>{last}</em>}</h2>
+          </div>
+          <div class="bio-preview-side">
+            {block.body && <p>{block.body}</p>}
+            {(block.tags?.length ?? 0) > 0 && <div class="bio-preview-keywords">{block.tags?.map((item) => <span>{item.label}</span>)}</div>}
+            {block.cta_label && block.cta_url && <a class="button dark" href={href(block.cta_url)}>{block.cta_label}</a>}
+          </div>
+        </div></section>
+      );
+    }
+    if (block._type === "card_grid") {
+      // The homepage no longer renders card_grid sections. This also keeps a stale,
+      // not-yet-reseeded database from resurrecting the two removed demo sections.
+      if (variant === "home") return null;
+      if (variant === "about") return (
+        <section class="about-scientific"><div class="shell">
+          {block.eyebrow && <div class="eyebrow"><span>{block.eyebrow}</span></div>}
+          <div class="science-grid"><div class="science-head"><h2>{block.heading}</h2>{block.intro && <p>{block.intro}</p>}{block.cta_label && block.cta_url && <a class="inline-link" href={href(block.cta_url)}>{block.cta_label}</a>}</div>
+          <div class="science-list">{(block.items ?? []).map((item) => <div class="science-point"><span>{item.number}</span><strong>{item.title}</strong>{item.description && <p>{item.description}</p>}</div>)}</div></div>
+        </div></section>
+      );
+      return <section class="service-section"><div class="shell"><div class="section-title-grid"><h2>{block.heading}</h2><p>{block.intro}</p></div><div class="service-grid">{(block.items ?? []).map(item => <a class="service-tile" href={href(item.url) || "#contact"}><span class="service-number">{item.number}</span><strong>{item.title}</strong>{item.description && <p>{item.description}</p>}</a>)}</div></div></section>;
+    }
+    if (block._type === "curated_entries") {
+      const entries = (block.items ?? []).flatMap((item) => {
+        if (!item.collection) return [];
+        const view = curatedEntries[curatedKey(item.collection, item.entry_slug)];
+        return view ? [{ item, view }] : [];
+      });
+      const servicesOnly = (block.items ?? []).length > 0 && block.items?.every((item) => item.collection === "services");
+      const archiveList = !servicesOnly && (block.items?.length ?? 0) > 3;
+      const [workFirst, workLast] = splitHeadline(block.heading, "for itself.");
+      const [latestFirst, latestLast] = splitHeadline(block.heading, "archive.");
+      if (servicesOnly) return <section class="home-services-spotlight"><div class="shell">
+        {block.eyebrow && <div class="eyebrow"><span>03</span>{block.eyebrow.replace(/^\d+\s*/, "")}</div>}
+        <div class="home-service-head"><h2>{block.heading}</h2>{block.intro && <p>{block.intro}</p>}</div>
+        <div class="home-service-grid">{entries.map(({item,view},index) => <a class="home-service-card" href={view.href}>
+          <div class="home-service-visual">{(item.image || view.image) && <FieldImage image={item.image ?? view.image!} />}</div>
+          <div class="home-service-caption"><span>{item.kicker ?? `0${index+1} / ENGINEERING`}</span><strong>{view.title}</strong><i>↗</i></div>
+        </a>)}</div>
+        {block.cta_label && block.cta_url && <a class="inline-link" href={href(block.cta_url)}>{block.cta_label}</a>}
+      </div></section>;
+      if (archiveList) return <section class="insights-section"><div class="shell">
+        {block.eyebrow && <div class="eyebrow"><span>04</span>{block.eyebrow.replace(/^\d+\s*/, "")}</div>}
+        <div class="section-title-grid"><h2>{latestFirst}{latestLast && <em>{latestLast}</em>}</h2><div>{block.intro && <p>{block.intro}</p>}{block.cta_label && block.cta_url && <a class="inline-link" href={href(block.cta_url)}>{block.cta_label}</a>}</div></div>
+        <div class="home-article-list">{entries.map(({view},index) => <a class="archive-row" href={view.href}>
+          <span class="item-index">{String(index+1).padStart(2,"0")}</span><span class="archive-entry"><strong>{view.title}</strong>{view.meta && <small>{view.meta}</small>}</span><span class="item-arrow" aria-hidden="true">↗</span>
+        </a>)}</div>
+      </div></section>;
+      return <section class="work-section" id="featured"><div class="shell">
+        {block.eyebrow && <div class="eyebrow"><span>02</span>{block.eyebrow.replace(/^\d+\s*/, "")}</div>}
+        <div class="section-title-grid"><h2>{workFirst}{workLast && <em>{workLast}</em>}</h2><div>{block.intro && <p>{block.intro}</p>}{block.cta_label && block.cta_url && <a class="inline-link" href={href(block.cta_url)}>{block.cta_label}</a>}</div></div>
+        <div class="feature-grid">{entries.map(({item,view},index) => <a class="feature-card" href={view.href}>
+          <div class:list={["feature-art",`feature-art-${index+1}`,"original-source-art"]}><span class="feature-kicker">{item.kicker ?? copy.featuredWork}</span>
+            {(item.image || view.image) && <FieldImage image={item.image ?? view.image!} />}
+            <span class="feature-art-label">{copy.originalArchive}</span>
+          </div>
+          <div class="feature-details"><span class="feature-counter">{String(index+1).padStart(2,"0")} / {copy.featuredWork}</span><h3>{view.title}</h3><span class="feature-open">{copy.viewEntry}</span></div>
+        </a>)}</div>
+      </div></section>;
+    }
+    if (block._type === "signal_pathways") {
+      // Editor-owned choices take precedence; visual-demo defaults keep old, un-reseeded sites operable.
+      const splits = block.pathways?.length ? block.pathways : [
+        { label: "1:2" }, { label: "1:4" }, { label: "1:8" }, { label: "1:16" },
+      ];
+      const initial = splits.at(-1)?.label ?? "1:16";
+      const initialCount = Number(initial.split(":").at(-1)) || 16;
+      return <section class="signal-section" data-signal-section data-initial-split={initialCount} data-output-paths-label={copy.outputPaths}><div class="shell signal-grid">
+        <div class="signal-copy">{block.eyebrow && <div class="eyebrow"><span>03</span>{block.eyebrow.replace(/^\d+\s*/, "")}</div>}
+          <h2>{[copy.multiplePathways, "Multiple pathways."].some((token) => block.heading.includes(token)) ? (() => { const token = [copy.multiplePathways, "Multiple pathways."].find((value) => block.heading.includes(value))!; return <>{block.heading.replace(token, "").trim()}<br/><span>{token}</span></>; })() : block.heading}</h2>
+          {block.body && <p>{block.body}</p>}
+          <div class="stage-select" role="group" aria-label={copy.signalAria}>
+            {splits.map((item) => {
+              const count = Number(item.label.split(":").at(-1));
+              return <button type="button" class:list={[count === initialCount && "active"]} data-split={count}
+                aria-pressed={count === initialCount ? "true" : "false"}>{item.label}</button>;
+            })}
+          </div>
+          {block.cta_label && block.cta_url && <a class="inline-link" href={href(block.cta_url)}>{block.cta_label}</a>}
+        </div>
+        <div class="signal-diagram"><div class="signal-top"><span>{copy.rfInput}</span><span data-signal-label>{initialCount} {copy.outputPaths}</span></div>
+          <svg viewBox="0 0 580 390" role="img" aria-label={copy.diagramAria}>
+            <defs><linearGradient id="signalGrad" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#fff0d6"/><stop offset="1" stop-color="#ffad56"/></linearGradient></defs>
+            <path class="signal-root" d="M32 195 H120"/><circle class="signal-node" cx="32" cy="195" r="7"/><g data-signal-branches></g>
+          </svg>
+          <div class="diagram-note">{copy.conceptual}</div>
+        </div>
+      </div></section>;
+    }
+    if (block._type === "archive_hero") return <ArchiveHero {locale} eyebrow={block.eyebrow} title={block.title} intro={block.intro} meta={block.meta} artLabel={block.art_label}/>;
+    if (block._type === "timeline") return <section class="about-career" id="career"><div class="shell">
+      <div class="career-head">{block.eyebrow && <div class="eyebrow"><span>{block.eyebrow}</span></div>}<h2>{block.heading}</h2>{block.intro && <p>{block.intro}</p>}</div>
+      <div class="career-tracks">{(block.items ?? []).map((item,index) => <article class="career-entry">
+        <div class="career-period">{item.period ?? String(index+1).padStart(2,"0")}<b>{String(index+1).padStart(2,"0")}</b></div>
+        <div class="career-body"><h3>{item.title}{item.subtitle && <span>{item.subtitle}</span>}</h3>
+          {item.description && (item.description.includes("\n\n") ? <>
+            <p class="career-role">{item.description.split("\n\n")[0]}</p>
+            <p>{item.description.split("\n\n").slice(1).join("\n\n")}</p>
+          </> : <p>{item.description}</p>)}
+        </div>
+      </article>)}</div>
+    </div></section>;
+    if (block._type === "education_grid") return <section class="about-education"><div class="shell">
+      {block.eyebrow && <div class="eyebrow"><span>{block.eyebrow}</span></div>}
+      <div class="edu-grid">{(block.items ?? []).map((item,index) => <div class:list={["edu-block",index>1 && "lang-block"]}><span>{item.period}</span><h3>{item.title}</h3>{item.institution && <p>{item.institution}</p>}{item.note && <small>{item.note}</small>}</div>)}</div>
+    </div></section>;
+    if (block._type === "link_panel") return <section class="about-bottom"><div class="shell">
+      <div class="about-bottom-title">{block.eyebrow && <span>{block.eyebrow}</span>}<h2>{block.heading}</h2></div>
+      <div class="about-bottom-links">{(block.items ?? []).map((item) => <a href={href(item.url)}>{item.label}<span>↗</span></a>)}</div>
+      {block.note && <p class="source-note">{block.note}</p>}
+    </div></section>;
+    if (block._type === "legal_content" && variant === "about") {
+      const [profileLabel = copy.profileBio, profileIdentity = "Dr. Senad Bulja, Ph.D. · FIET · SMIEEE"] = String(block.heading ?? `${copy.profileBio}\nDr. Senad Bulja, Ph.D. · FIET · SMIEEE`).split("\n", 2);
+      return <section class="about-profile-section" aria-labelledby="about-professional-profile-title">
+        <div class="shell about-profile-layout">
+          <aside class="about-profile-rail">
+            <span class="about-profile-kicker">01 / {copy.professionalProfile}</span>
+            <h2 id="about-professional-profile-title">{profileLabel}</h2>
+            <p>{profileIdentity}</p>
+            <span class="about-profile-scroll-note">{copy.scrollExplore}</span>
+          </aside>
+          <div class="about-profile-scroll" role="region" aria-label={copy.professionalProfile} tabindex="0">
+            <Prose content={block.body} scale="large" />
+          </div>
+        </div>
+      </section>;
+    }
+    if (block._type === "legal_content") return <section class="article-layout"><div class="shell article-columns"><aside class="article-rail">{copy.legalTerms}</aside><article class="article-paper">{block.heading && <h2>{block.heading}</h2>}<Prose content={block.body} scale="large" /></article></div></section>;
+    if (block._type === "hero") return <section class="archive-hero"><div class="shell archive-hero-inner"><div>{block.eyebrow && <div class="eyebrow"><span>{block.eyebrow}</span></div>}<h1>{block.title}</h1>{block.summary && <p>{block.summary}</p>}{block.cta_label && block.cta_url && <a class="button orange" href={href(block.cta_url)}>{block.cta_label}</a>}</div></div></section>;
+    if (block._type === "media_text") return <section class="profile-section"><div class="shell section-title-grid"><div><h2>{block.heading}</h2>{block.body && <Prose content={block.body}/>}</div>{block.image && <div><FieldImage image={block.image}/></div>}</div></section>;
+    if (block._type === "feature_grid") return <section class="service-section"><div class="shell"><div class="section-title-grid"><h2>{block.heading}</h2>{block.intro && <p>{block.intro}</p>}</div><div class="service-grid">{(block.items ?? []).map((item) => <article class="service-tile"><strong>{item.title}</strong>{item.description && <p>{item.description}</p>}{item.link_label && item.link_url && <a class="inline-link" href={href(item.link_url)}>{item.link_label}</a>}</article>)}</div></div></section>;
+    if (block._type === "stats" && variant === "about") return null;
+    if (block._type === "stats") return <section class="about-manifesto"><div class="shell manifesto-stats">{block.heading && <h2>{block.heading}</h2>}{(block.items ?? []).map((item) => <div><strong>{item.value}</strong><span>{item.label}</span>{item.note && <small>{item.note}</small>}</div>)}</div></section>;
+    if (block._type === "faq") return <section class="article-layout"><div class="shell article-paper">{block.heading && <h2>{block.heading}</h2>}{(block.items ?? []).map((item) => <details><summary>{item.question}</summary><p>{item.answer}</p></details>)}</div></section>;
+    if (block._type === "cta") return <section class="archive-end"><div class="shell"><h2>{block.heading}</h2>{block.body && <p>{block.body}</p>}{block.cta_label && block.cta_url && <a class="button orange" href={href(block.cta_url)}>{block.cta_label}</a>}</div></section>;
+    return null;
+  })}
+</div>
+<script>
+  // Faithful port of the supplied demo's conceptual 1:N branching animation.
+  const drawSplit = (section: HTMLElement, count: number) => {
+    const group = section.querySelector<SVGGElement>("[data-signal-branches]");
+    const label = section.querySelector<HTMLElement>("[data-signal-label]");
+    if (!group || ![2, 4, 8, 16].includes(count)) return;
+    group.replaceChildren();
+    const ns = "http://www.w3.org/2000/svg";
+    const levels = Math.round(Math.log2(count));
+    const startX = 120;
+    const step = 100;
+    let parents = [195];
+    for (let level = 1; level <= levels; level++) {
+      const branches = 2 ** level;
+      const positions = Array.from({ length: branches }, (_, index) => 45 + ((index + 0.5) * 300) / branches);
+      const x = startX + step * level;
+      positions.forEach((y, index) => {
+        const parent = parents[Math.floor(index / 2)];
+        const previousX = startX + step * (level - 1);
+        const path = document.createElementNS(ns, "path");
+        path.setAttribute("d", `M${previousX} ${parent} H${previousX + 35} L${x - 17} ${y} H${x}`);
+        path.setAttribute("class", "signal-link");
+        path.style.animationDelay = `${level * 0.07 + index * 0.012}s`;
+        group.appendChild(path);
+        if (level === levels) {
+          const node = document.createElementNS(ns, "circle");
+          node.setAttribute("cx", String(x));
+          node.setAttribute("cy", String(y));
+          node.setAttribute("r", "3");
+          node.setAttribute("class", "signal-tip");
+          group.appendChild(node);
+        }
+      });
+      parents = positions;
+    }
+    if (label) label.textContent = `${count} ${section.dataset.outputPathsLabel || "OUTPUT PATHS"}`;
+    section.querySelectorAll<HTMLButtonElement>("[data-split]").forEach((button) => {
+      const active = Number(button.dataset.split) === count;
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-pressed", String(active));
+    });
+  };
+  document.querySelectorAll<HTMLElement>("[data-signal-section]").forEach((section) => {
+    section.querySelectorAll<HTMLButtonElement>("[data-split]").forEach((button) => {
+      button.addEventListener("click", () => drawSplit(section, Number(button.dataset.split)));
+    });
+    drawSplit(section, Number(section.dataset.initialSplit) || 16);
+  });
+</script>

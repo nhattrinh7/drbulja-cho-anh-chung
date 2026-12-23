@@ -1,0 +1,18 @@
+---
+import type { HTMLAttributes } from "astro/types";
+import type { PageLayoutBlock } from "../../../emdash-env";
+import DrBuljaBlocks, { type CuratedEntryView } from "@site/DrBuljaBlocks.astro";
+import type { SiteLocale } from "@site/config/locale";
+
+interface Props {
+  blocks?: readonly PageLayoutBlock[] | null;
+  layoutEdit?: HTMLAttributes<"div">;
+  locale: SiteLocale;
+  curatedEntries?: Readonly<Record<string, CuratedEntryView>>;
+}
+const { blocks = [], layoutEdit = {}, locale, curatedEntries = {} } = Astro.props;
+---
+
+<div class="home-page" {...layoutEdit}>
+  <DrBuljaBlocks {blocks} {locale} {curatedEntries} variant="home" />
+</div>

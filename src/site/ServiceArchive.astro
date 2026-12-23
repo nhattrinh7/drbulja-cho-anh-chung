@@ -1,0 +1,38 @@
+---
+import { FieldImage } from "@components/media";
+import type { SiteLocale } from "@site/config/locale";
+import { getPresentationCopy } from "@site/config/presentation-copy";
+import { getSiteMessages } from "@site/config/messages";
+import type { ServiceView } from "@site/service-view";
+interface Link { label:string;href:string;current?:boolean }
+interface Props { locale:SiteLocale;title:string;intro?:string|null;meta?:string|null;services?:readonly ServiceView[];lines?:readonly Link[];allHref:string;firstPageHref?:string;nextPageHref?:string }
+const {locale,title,intro,services=[],lines=[],allHref,firstPageHref,nextPageHref}=Astro.props;
+const copy=getPresentationCopy(locale).services;
+const messages=getSiteMessages(locale);
+---
+<section class="svc-hero svc-hero--media">
+  <figure class="svc-hero-feature-image">
+    <img src="/images/archive-heroes/service.jpg" alt={copy.heroAlt} loading="eager" decoding="async" fetchpriority="high" />
+  </figure>
+  <div class="shell svc-hero-content">
+  <div class="svc-hero-text"><div class="eyebrow"><span>{copy.heroEyebrow}</span>RF / MICROWAVE</div>
+    <h1>{title}</h1>{intro&&<p>{intro}</p>}<a class="button orange" href="#service-index">{copy.explore}</a>
+  </div>
+  </div>
+</section>
+<section class="service-section" id="service-index"><div class="shell">
+  <div class="eyebrow"><span>01</span>{copy.areas}</div>
+  <div class="section-title-grid"><h2>{copy.areasTitle}</h2><div><p>{intro??copy.selectIntro}</p><label class="archive-search-wrap"><span>{copy.filterByTitle}</span><input data-filter-titles type="search" placeholder={copy.search} aria-label={copy.filterAria}/></label></div></div>
+  <nav class="dr-filter-bar" aria-label={copy.linesAria}><a href={allHref} aria-current={lines.some(l=>l.current)?undefined:"page"}>{copy.all}</a>{lines.map(line=><a href={line.href} aria-current={line.current?"page":undefined}>{line.label}</a>)}</nav>
+  {services.length>0?<div class="service-grid">{services.map((service,index)=><a class="service-tile service-image-tile" href={service.href} data-title={service.title.toLocaleLowerCase(locale)}>
+    <span class="service-number">{String(index+1).padStart(2,"0")}</span>
+    <div class="service-original-art">{service.image?<FieldImage image={service.image}/>:<span>RF / MICROWAVE</span>}</div>
+    <strong>{service.title}</strong><span class="service-arrow">↗</span>
+  </a>)}</div>:<p class="empty-state">{copy.empty}</p>}
+  <p class="empty-state" data-filter-empty hidden>{copy.noMatch}</p>
+  {(firstPageHref||nextPageHref)&&<nav class="dr-archive-pagination" aria-label={copy.pagination}>{firstPageHref?<a href={firstPageHref}>{messages.taxonomy.firstPage}</a>:<span/>}{nextPageHref&&<a href={nextPageHref}>{messages.taxonomy.nextPage}</a>}</nav>}
+</div></section>
+<section class="svc-process"><div class="shell"><div class="eyebrow"><span>02</span>{copy.processEyebrow}</div>
+  <div class="svc-process-head"><h2>{copy.processTitle}</h2><p>{copy.processIntro}</p></div>
+  <div class="svc-process-steps">{copy.steps.map((step,index)=><div class="svc-step"><span>{String(index+1).padStart(2,"0")} /</span><h3>{step.title}</h3><p>{step.body}</p></div>)}</div>
+</div></section>

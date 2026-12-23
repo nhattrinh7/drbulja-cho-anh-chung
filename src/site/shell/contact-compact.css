@@ -1,0 +1,271 @@
+/* Compact Dr Bulja contact presentation (approved scientific demo direction).
+   This shell-only stylesheet uses isolated classes so old V10 contact CSS,
+   legacy archive rules and per-page scientific CSS cannot inflate the form.
+   Contact data, Turnstile and API behavior remain in ContactForm.astro. */
+.public-site-root .drb-contact-section {
+  position: relative;
+  scroll-margin-top: 92px;
+  box-sizing: border-box;
+  background: #121214;
+  color: #f7f4ef;
+  border-top: 1px solid #29272a;
+  padding: clamp(48px, 6vw, 76px) 20px clamp(52px, 6vw, 78px);
+}
+.public-site-root .drb-contact-heading {
+  width: min(760px, 100%);
+  margin: 0 auto 26px;
+  text-align: center;
+}
+.public-site-root .drb-contact-heading h2 {
+  margin: 0 0 10px;
+  color: #f8a64a;
+  font-size: clamp(29px, 3vw, 39px);
+  line-height: 1.12;
+  font-weight: 800;
+  letter-spacing: -.045em;
+}
+.public-site-root .drb-contact-heading p {
+  max-width: 680px;
+  margin: 0 auto;
+  color: #cac6c3;
+  font-size: 14px;
+  line-height: 1.65;
+}
+.public-site-root .drb-contact-stage {
+  width: min(760px, 100%);
+  margin: 0 auto;
+}
+.public-site-root .drb-contact-card {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: clamp(18px, 2.5vw, 26px);
+  background: #303132;
+  border: 1px solid #454548;
+  border-radius: 16px;
+  box-shadow: -8px 8px 0 rgba(255, 255, 255, .025);
+}
+.public-site-root .drb-contact-form {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+}
+.public-site-root .drb-contact-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 14px;
+  align-items: start;
+}
+.public-site-root .drb-contact-field { min-width: 0; }
+.public-site-root .drb-contact-field--full,
+.public-site-root .drb-contact-grid-span { grid-column: 1 / -1; }
+.public-site-root .drb-contact-field :is(input, textarea) {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  appearance: none;
+  border: 1px solid #595a5c;
+  border-radius: 10px;
+  outline: none;
+  background: #202123;
+  color: #f7f4ef;
+  font: 400 14px/1.4 Arial, Helvetica, sans-serif;
+  padding: 11px 14px;
+  box-shadow: none;
+}
+.public-site-root .drb-contact-field input { height: 46px; min-height: 46px; }
+.public-site-root .drb-contact-field textarea {
+  height: 112px;
+  min-height: 112px;
+  max-height: 280px;
+  resize: vertical;
+}
+.public-site-root .drb-contact-field :is(input, textarea)::placeholder {
+  color: #c4c3c1;
+  opacity: 1;
+}
+.public-site-root .drb-contact-field :is(input, textarea):focus-visible {
+  border-color: #f8a64a;
+  outline: 2px solid #f8a64a;
+  outline-offset: 1px;
+}
+.public-site-root .drb-contact-consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 1px 0 0;
+  color: #ddd7cf;
+  font-size: 12px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.public-site-root .drb-contact-consent input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex: 0 0 16px;
+  accent-color: #f8a64a;
+}
+.public-site-root .drb-contact-turnstile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 65px;
+  margin-top: 2px;
+}
+.public-site-root .drb-contact-submit {
+  display: flex;
+  justify-content: center;
+  margin: 16px 0 0;
+}
+.public-site-root .drb-contact-submit button {
+  width: auto;
+  min-width: 148px;
+  height: 45px;
+  min-height: 45px;
+  border: 0;
+  border-radius: 999px;
+  background: #f8a64a;
+  color: #17110b;
+  padding: 0 25px;
+  font: 800 13px/1.15 Arial, Helvetica, sans-serif;
+  cursor: pointer;
+  transition: background-color .18s ease;
+}
+.public-site-root .drb-contact-submit button:is(:hover, :focus-visible) { background: #ffc07a; }
+.public-site-root .drb-contact-submit button:disabled {
+  opacity: .65;
+  cursor: wait;
+}
+.public-site-root .drb-contact-status {
+  margin: 12px 0 0;
+  color: #e2d7c5;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+}
+.public-site-root .drb-contact-status:empty { display: none; }
+.public-site-root .drb-contact-status[data-state="success"] { color: #a7e7b4; }
+.public-site-root .drb-contact-status[data-state="error"] { color: #ffb7b7; }
+@media (max-width: 600px) {
+  .public-site-root .drb-contact-section { padding: 44px 12px 54px; }
+  .public-site-root .drb-contact-heading { margin-bottom: 20px; }
+  .public-site-root .drb-contact-heading h2 { font-size: 30px; }
+  .public-site-root .drb-contact-heading p { font-size: 13px; }
+  .public-site-root .drb-contact-card { padding: 17px 16px 20px; border-radius: 13px; }
+  .public-site-root .drb-contact-grid { grid-template-columns: minmax(0, 1fr); gap: 11px; }
+  .public-site-root .drb-contact-field--full,
+  .public-site-root .drb-contact-grid-span { grid-column: auto; }
+  .public-site-root .drb-contact-field textarea { height: 104px; min-height: 104px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .public-site-root .drb-contact-submit button { transition: none; }
+}
+
+/* Demo-faithful social links + email-request strip, rendered after the contact card. */
+.public-site-root .drb-contact-extras {
+  box-sizing: border-box;
+  width: min(760px, 100%);
+  margin: 0 auto;
+  padding-top: 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.public-site-root .drb-contact-socials {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin: 0 0 34px;
+}
+.public-site-root .drb-contact-socials a {
+  box-sizing: border-box;
+  display: grid;
+  flex: 0 0 50px;
+  place-items: center;
+  width: 50px;
+  height: 50px;
+  padding: 0;
+  color: #181411;
+  background: #f8a64a;
+  border-radius: 8px;
+  text-decoration: none;
+  transition: background-color .2s, transform .2s;
+}
+.public-site-root .drb-contact-socials a:hover,
+.public-site-root .drb-contact-socials a:focus-visible {
+  background: #ffc17b;
+  transform: translateY(-3px);
+}
+.public-site-root .drb-contact-socials a:focus-visible {
+  outline: 2px solid #f7f4ef;
+  outline-offset: 3px;
+}
+.public-site-root .drb-contact-socials svg {
+  width: 28px;
+  height: 28px;
+  display: block;
+  fill: currentColor;
+}
+.public-site-root .drb-contact-newsletter {
+  box-sizing: border-box;
+  display: flex;
+  align-items: stretch;
+  width: min(460px, 100%);
+  margin: 0;
+  padding: 0;
+  background: transparent;
+}
+.public-site-root .drb-contact-newsletter input {
+  box-sizing: border-box;
+  min-width: 0;
+  flex: 1 1 auto;
+  height: 50px;
+  padding: 13px 14px;
+  border: 1px solid #eee;
+  border-radius: 0;
+  background: #f7f7f7;
+  color: #222;
+  font: 400 14px/1.4 Arial, Helvetica, sans-serif;
+}
+.public-site-root .drb-contact-newsletter input::placeholder { color: #7a777a; opacity: 1; }
+.public-site-root .drb-contact-newsletter input:focus-visible { border-color: #f8a64a; outline: 2px solid #f8a64a; outline-offset: 1px; }
+.public-site-root .drb-contact-newsletter button {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  min-width: 96px;
+  height: 50px;
+  padding: 0 21px;
+  border: 0;
+  border-radius: 0;
+  background: #f8a64a;
+  color: #fff;
+  font: 600 15px/1.2 Arial, Helvetica, sans-serif;
+  cursor: pointer;
+}
+.public-site-root .drb-contact-newsletter button:is(:hover, :focus-visible) { background: #ffbd74; }
+.public-site-root .drb-contact-newsletter button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.public-site-root .drb-contact-newsletter-note {
+  max-width: 460px;
+  margin: 12px auto 0;
+  color: #cac6c3;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+}
+.public-site-root .drb-contact-newsletter-note:empty { display: none; }
+@media (max-width: 600px) {
+  .public-site-root .drb-contact-extras { padding-top: 24px; }
+  .public-site-root .drb-contact-socials { margin-bottom: 26px; }
+  .public-site-root .drb-contact-newsletter button { min-width: 86px; padding-inline: 12px; font-size: 13px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .public-site-root .drb-contact-socials a { transition: none; }
+}

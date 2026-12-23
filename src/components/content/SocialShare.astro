@@ -1,0 +1,136 @@
+---
+interface Props {
+  url: string
+  title: string
+  labels: {
+    group: string
+    facebook: string
+    x: string
+    linkedin: string
+  }
+}
+
+const { url, title, labels } = Astro.props
+const encodedUrl = encodeURIComponent(url)
+const encodedTitle = encodeURIComponent(title)
+const links = {
+  facebook: `https://www.facebook.com/sharer/sharer.php?u=${encodedUrl}`,
+  x: `https://x.com/intent/post?text=${encodedTitle}&url=${encodedUrl}`,
+  linkedin: `https://www.linkedin.com/sharing/share-offsite/?url=${encodedUrl}`,
+}
+---
+
+<nav class='social-share' aria-label={labels.group}>
+  <span class='social-share-label'>{labels.group}</span>
+  <div class='social-share-links'>
+    <a class='facebook' href={links.facebook} target='_blank' rel='noopener noreferrer' aria-label={labels.facebook} title={labels.facebook}>
+      <svg viewBox='0 0 24 24' aria-hidden='true'><path d='M14 8h3V4h-3c-3.3 0-5 2-5 5v2H6v4h3v7h4v-7h3.4l.6-4h-4V9c0-.7.3-1 1-1Z' /></svg>
+    </a>
+    <a class='x' href={links.x} target='_blank' rel='noopener noreferrer' aria-label={labels.x} title={labels.x}>
+      <svg viewBox='0 0 24 24' aria-hidden='true'><path d='M4 4h4.7l4.1 5.5L17.6 4H20l-6.1 7.1L20.6 20h-4.7l-4.5-6-5.2 6H3.8l6.5-7.6L4 4Zm3.5 1.8 9.3 12.4h1.3L8.8 5.8H7.5Z' /></svg>
+    </a>
+    <a class='linkedin' href={links.linkedin} target='_blank' rel='noopener noreferrer' aria-label={labels.linkedin} title={labels.linkedin}>
+      <svg viewBox='0 0 24 24' aria-hidden='true'><path d='M6.5 8.2A2.2 2.2 0 1 0 6.5 4a2.2 2.2 0 0 0 0 4.2ZM4.5 9.8h4V20h-4V9.8Zm6.1 0h3.8v1.4h.1c.5-.9 1.8-1.9 3.7-1.9 4 0 4.8 2.6 4.8 6V20h-4v-4.2c0-1 0-2.9-1.9-2.9s-2.2 1.4-2.2 2.8V20h-4.3V9.8Z' /></svg>
+    </a>
+  </div>
+</nav>
+
+<style>
+  .social-share {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-top: 2rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid #e7d3bf;
+  }
+
+  .social-share-label {
+    color: #716256;
+    font-size: .7rem;
+    font-weight: 800;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+  }
+
+  .social-share-links {
+    display: flex;
+    gap: .55rem;
+  }
+
+  a {
+    display: inline-grid;
+    width: 2.25rem;
+    height: 2.25rem;
+    place-items: center;
+    color: #31271f;
+    border: 1px solid #d9c3ad;
+    border-radius: 50%;
+    background: #fffaf4;
+    transition: color .2s ease, border-color .2s ease, background .2s ease, transform .2s ease;
+  }
+
+  a:hover,
+  a:focus-visible {
+    transform: translateY(-2px);
+  }
+
+  .social-share-links a.facebook {
+    color: #fff;
+    border-color: #1877f2;
+    background: #1877f2;
+    box-shadow: 0 5px 14px rgb(24 119 242 / 24%);
+  }
+
+  .social-share-links a.facebook:hover,
+  .social-share-links a.facebook:focus-visible {
+    color: #fff;
+    border-color: #0f67d8;
+    background: #0f67d8;
+    box-shadow: 0 8px 20px rgb(24 119 242 / 38%);
+  }
+
+  .social-share-links a.x {
+    color: #fff;
+    border-color: #111;
+    background: #111;
+    box-shadow: 0 5px 14px rgb(17 17 17 / 20%);
+  }
+
+  .social-share-links a.x:hover,
+  .social-share-links a.x:focus-visible {
+    color: #fff;
+    border-color: #343434;
+    background: #343434;
+    box-shadow: 0 8px 20px rgb(17 17 17 / 32%);
+  }
+
+  .social-share-links a.linkedin {
+    color: #fff;
+    border-color: #0a66c2;
+    background: #0a66c2;
+    box-shadow: 0 5px 14px rgb(10 102 194 / 24%);
+  }
+
+  .social-share-links a.linkedin:hover,
+  .social-share-links a.linkedin:focus-visible {
+    color: #fff;
+    border-color: #07569f;
+    background: #07569f;
+    box-shadow: 0 8px 20px rgb(10 102 194 / 38%);
+  }
+
+  svg {
+    width: 1rem;
+    height: 1rem;
+    fill: currentColor;
+  }
+
+  @media (max-width: 480px) {
+    .social-share {
+      align-items: flex-start;
+      flex-direction: column;
+    }
+  }
+</style>

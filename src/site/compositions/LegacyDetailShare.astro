@@ -1,0 +1,34 @@
+---
+import type { SiteLocale } from "@site/config/locale";
+import { legacyDetailCopy } from "@site/config/legacy-detail-labels";
+
+interface Props {
+  locale: SiteLocale;
+  url: string;
+  title: string;
+  label: string;
+  ariaLabels: { facebook: string; x: string; linkedin: string };
+}
+const { locale, url, title, label, ariaLabels } = Astro.props;
+const copy = legacyDetailCopy[locale];
+const encodedUrl = encodeURIComponent(url);
+const encodedTitle = encodeURIComponent(title);
+---
+
+<nav class="drb-legacy-detail-share" aria-label={label}>
+  <span class="drb-legacy-detail-share-label">{label}</span>
+  <div class="drb-legacy-detail-share-links">
+    <a class="drb-legacy-detail-share-facebook" href={`https://www.facebook.com/sharer/sharer.php?u=${encodedUrl}`} target="_blank" rel="noopener noreferrer" aria-label={ariaLabels.facebook}>
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M14.2 8.1h2.9V4.4h-2.9c-3.4 0-5.1 1.9-5.1 5.2v1.7H6v3.7h3.1v7h3.8v-7h3.4l.5-3.7h-3.9V9.7c0-1 .3-1.6 1.3-1.6Z" /></svg>
+      {copy.shareFacebook}
+    </a>
+    <a class="drb-legacy-detail-share-x" href={`https://x.com/intent/post?text=${encodedTitle}&url=${encodedUrl}`} target="_blank" rel="noopener noreferrer" aria-label={ariaLabels.x}>
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M5 4h3.5l3.9 5.2L16.7 4H20l-6 7 6.6 9h-3.5L12 13.2 6.2 20H3l7.3-8.6L5 4Zm2.5 1.7 10 12.7h.9L8.3 5.7h-.8Z" /></svg>
+      {copy.shareX}
+    </a>
+    <a class="drb-legacy-detail-share-linkedin" href={`https://www.linkedin.com/sharing/share-offsite/?url=${encodedUrl}`} target="_blank" rel="noopener noreferrer" aria-label={ariaLabels.linkedin}>
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M4.5 9h3.6v11H4.5V9Zm1.8-5A2 2 0 1 0 6.3 8a2 2 0 0 0 0-4ZM10 9h3.5v1.5c.6-.9 1.8-1.8 3.5-1.8 3.5 0 4.1 2.2 4.1 5.3V20h-3.6v-5.3c0-1.3-.1-2.7-1.9-2.7-1.9 0-2.1 1.3-2.1 2.6V20H10V9Z" /></svg>
+      {copy.shareLinkedIn}
+    </a>
+  </div>
+</nav>

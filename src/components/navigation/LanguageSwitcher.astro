@@ -1,0 +1,229 @@
+---
+import type { HTMLAttributes } from 'astro/types'
+import type { LocaleLinkData } from './navigation-types'
+
+interface Props extends Omit<HTMLAttributes<'nav'>, 'aria-label'> {
+	links?: readonly LocaleLinkData[] | null
+	preferenceCookieName?: string
+	label: string
+}
+
+const {
+	links: rawLinks,
+	preferenceCookieName,
+	label,
+	class: className,
+	...rest
+} = Astro.props
+
+const links = rawLinks ?? []
+const activeLink = links.find((link) => link.current) ?? links[0]
+---
+
+{
+	links.length > 1 && (
+		<nav
+			class:list={['language-switcher', className]}
+			data-locale-preference-cookie={preferenceCookieName}
+			aria-label={label}
+			{...rest}
+		>
+			<details class="language-switcher__dropdown">
+				<summary
+					class="language-switcher__trigger"
+					aria-label={`${label}: ${activeLink?.label ?? ''}`}
+				>
+					<svg class="language-switcher__globe" viewBox="0 0 24 24" aria-hidden="true">
+						<circle cx="12" cy="12" r="9"></circle>
+						<path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"></path>
+					</svg>
+					<span class="language-switcher__current" lang={activeLink?.locale}>
+						{activeLink?.label}
+					</span>
+					<svg class="language-switcher__chevron" viewBox="0 0 12 8" aria-hidden="true">
+						<path d="m1 1 5 5 5-5"></path>
+					</svg>
+				</summary>
+				<ul class="language-switcher__list">
+					{links.map((link) => (
+						<li>
+							<a
+								href={link.href}
+								hreflang={link.locale}
+								data-locale-choice={link.locale}
+								lang={link.locale}
+								aria-current={link.current ? 'page' : undefined}
+							>
+								<span>{link.label}</span>
+								{link.current && <span class="language-switcher__check" aria-hidden="true">✓</span>}
+							</a>
+						</li>
+					))}
+				</ul>
+			</details>
+		</nav>
+	)
+}
+
+
+<script>
+  // The preference changes only after the visitor actively selects another
+  // language. Merely visiting or sharing a locale-specific URL does not save it.
+  document.addEventListener("click", (event: MouseEvent) => {
+    if (
+      event.defaultPrevented || event.button !== 0 ||
+      event.metaKey || event.ctrlKey || event.altKey || event.shiftKey
+    ) return;
+
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const link = target.closest<HTMLAnchorElement>("a[data-locale-choice]");
+    if (!link || link.getAttribute("aria-current") === "page") return;
+    const choice = link.dataset.localeChoice;
+    const name = link.closest<HTMLElement>("[data-locale-preference-cookie]")?.dataset.localePreferenceCookie;
+    if (!choice || !name) return;
+
+    const secure = location.protocol === "https:" ? "; Secure" : "";
+    document.cookie = `${name}=${encodeURIComponent(choice)}; Path=/; Max-Age=31536000; SameSite=Lax${secure}`;
+  });
+</script>
+
+<style>
+	.language-switcher {
+		position: relative;
+		flex: none;
+	}
+
+	.language-switcher__dropdown {
+		position: relative;
+	}
+
+	.language-switcher__trigger {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		min-height: 2.3125rem;
+		max-width: 9rem;
+		padding: 0.5rem 0.625rem;
+		color: #f4eeea;
+		background: #1b1b1d;
+		border: 1px solid #594c3d;
+		font-size: var(--font-size-xs);
+		font-weight: 700;
+		line-height: 1;
+		list-style: none;
+		cursor: pointer;
+		transition: color 160ms ease, border-color 160ms ease, background-color 160ms ease;
+	}
+
+	.language-switcher__trigger::-webkit-details-marker {
+		display: none;
+	}
+
+	.language-switcher__trigger:hover,
+	.language-switcher__trigger:focus-visible,
+	.language-switcher__dropdown[open] .language-switcher__trigger {
+		color: #f7a64a;
+		background: #242122;
+		border-color: #f7a64a;
+	}
+
+	.language-switcher__trigger:focus-visible {
+		outline: 2px solid #f7a64a;
+		outline-offset: 2px;
+	}
+
+	.language-switcher__globe {
+		width: 1rem;
+		height: 1rem;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.6;
+		flex: none;
+	}
+
+	.language-switcher__current {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.language-switcher__chevron {
+		width: 0.625rem;
+		height: 0.4375rem;
+		fill: none;
+		stroke: currentColor;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+		stroke-width: 1.6;
+		flex: none;
+		transition: transform 160ms ease;
+	}
+
+	.language-switcher__dropdown[open] .language-switcher__chevron {
+		transform: rotate(180deg);
+	}
+
+	.language-switcher__list {
+		position: absolute;
+		top: calc(100% + 0.5rem);
+		inset-inline-end: 0;
+		z-index: 100;
+		display: grid;
+		width: max-content;
+		min-width: 11rem;
+		max-height: min(24rem, calc(100vh - 7rem));
+		margin: 0;
+		padding: 0.375rem;
+		overflow-y: auto;
+		list-style: none;
+		background: #181819;
+		border: 1px solid #594c3d;
+		box-shadow: 0 1rem 2.5rem rgb(0 0 0 / 45%);
+	}
+
+	.language-switcher a {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 1rem;
+		min-height: 2.25rem;
+		padding: 0.625rem 0.75rem;
+		color: #c3b6a7;
+		border: 1px solid transparent;
+		font-size: var(--font-size-xs);
+		font-weight: 600;
+		text-decoration: none;
+		white-space: nowrap;
+	}
+
+	.language-switcher a:hover,
+	.language-switcher a:focus-visible {
+		color: #fffaf3;
+		background: #2b2724;
+		border-color: #6f5b48;
+		outline: none;
+	}
+
+	.language-switcher a[aria-current="page"] {
+		color: #17110c;
+		background: #f7a64a;
+		border-color: #f7a64a;
+	}
+
+	.language-switcher__check {
+		font-size: 0.75rem;
+	}
+
+	@media (max-width: 450px) {
+		.language-switcher__trigger {
+			max-width: 6.5rem;
+			padding-inline: 0.5rem;
+		}
+
+		.language-switcher__globe {
+			display: none;
+		}
+	}
+</style>

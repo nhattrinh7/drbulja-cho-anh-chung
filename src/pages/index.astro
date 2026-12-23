@@ -1,0 +1,370 @@
+---
+import { getEmDashEntry, getSeoMeta, getTranslations } from "emdash";
+import Base from "@layouts/Base.astro";
+import { loadSiteIdentity } from "@queries/site-identity";
+import { loadListing } from "@queries/listing";
+import { loadMappedTermVariants } from "@queries/term";
+import ScientificHomePage from "@site/compositions/ScientificHomePage.astro";
+import type { CuratedEntryView } from "@site/DrBuljaBlocks.astro";
+import { createDateFormatter, DEFAULT_SITE_LOCALE, resolveSiteLocale } from "@site/config/locale";
+import { categoryIdentitySlugFromHref, collectionIndexHref, entryHref, homeHref, localizePublicHref, normalizeLookupPath, termHref, translationHref } from "@site/config/url-policy";
+import { getScientificCopy } from "@site/config/scientific-copy";
+import { getScientificExpertiseFallback } from "@site/config/scientific-expertise-copy";
+import { resolveMediaUrl } from "@components/media";
+
+const DEFAULT_HOME_IDENTITY_SLUG = "home";
+const locale = resolveSiteLocale(Astro.currentLocale);
+
+const formatDate = createDateFormatter(locale, "short");
+const PRIMARY_CATEGORY_IDENTITIES = [
+  "researches",
+  "workshops",
+  "patents",
+  "tutorials",
+  "solutions",
+] as const;
+
+const categoryNavigationPromise = locale === DEFAULT_SITE_LOCALE
+  ? Promise.resolve({ items: [], cacheHints: [], error: undefined as Error | undefined })
+  : loadMappedTermVariants(
+      "category",
+      PRIMARY_CATEGORY_IDENTITIES,
+      DEFAULT_SITE_LOCALE,
+      locale,
+    );
+const [sourceHomeResult, sourceAboutResult, identityResult, categoryNavigationResult] = await Promise.all([
+  getEmDashEntry("pages", DEFAULT_HOME_IDENTITY_SLUG, { locale: DEFAULT_SITE_LOCALE }),
+  getEmDashEntry("pages", "about", { locale: DEFAULT_SITE_LOCALE }),
+  loadSiteIdentity(),
+  categoryNavigationPromise,
+]);
+
+if (sourceHomeResult.error) {
+  console.error(`[home:${DEFAULT_SITE_LOCALE}] Failed to load homepage identity:`, sourceHomeResult.error);
+  return new Response("Unable to load homepage", { status: 500 });
+}
+if (!sourceHomeResult.entry || sourceHomeResult.fallbackLocale) return new Response(null, { status: 404 });
+if (Astro.cache?.enabled) {
+  Astro.cache.set(sourceHomeResult.cacheHint);
+  Astro.cache.set(sourceAboutResult.cacheHint);
+  Astro.cache.set(identityResult.cacheHint);
+  for (const hint of categoryNavigationResult.cacheHints) Astro.cache.set(hint);
+}
+
+if (categoryNavigationResult.error) {
+  console.error(`[home-category-navigation:${locale}] Failed to resolve translated category URLs:`, categoryNavigationResult.error);
+}
+
+const categoryHrefByIdentity = new Map(
+  categoryNavigationResult.items.map(({ source, target }) => [
+    source.slug,
+    termHref("category", target, locale),
+  ]),
+);
+const categoryHref = (identitySlug: string) =>
+  categoryHrefByIdentity.get(identitySlug)
+  ?? termHref("category", { slug: identitySlug }, locale);
+
+let aboutHref = entryHref(
+  "pages",
+  sourceAboutResult.entry ?? { id: "about", data: { slug: "about" } },
+  DEFAULT_SITE_LOCALE,
+);
+
+if (sourceAboutResult.error) {
+  console.error(`[home:${DEFAULT_SITE_LOCALE}:about] Failed to load About identity:`, sourceAboutResult.error);
+}
+
+if (locale !== DEFAULT_SITE_LOCALE && sourceAboutResult.entry && !sourceAboutResult.fallbackLocale) {
+  const aboutTranslations = await getTranslations("pages", sourceAboutResult.entry.data.id);
+  if (aboutTranslations.error) {
+    console.error(`[home:${locale}:about] Failed to resolve About translation:`, aboutTranslations.error);
+  } else {
+    const target = aboutTranslations.translations.find(
+      (translation) => translation.locale === locale && translation.status === "published" && translation.slug,
+    );
+    if (target?.slug) aboutHref = translationHref("pages", target.slug, locale);
+  }
+}
+
+function localizeHomepageHref(href: string): string {
+  const categoryIdentity = categoryIdentitySlugFromHref(href);
+  if (categoryIdentity) return categoryHref(categoryIdentity);
+  if (normalizeLookupPath(href) === "/about") return aboutHref;
+  return localizePublicHref(href, locale);
+}
+
+let homePage = sourceHomeResult.entry;
+if (locale !== DEFAULT_SITE_LOCALE) {
+  const translations = await getTranslations("pages", sourceHomeResult.entry.data.id);
+  if (translations.error) {
+    console.error(`[home:${locale}] Failed to resolve homepage translation:`, translations.error);
+    return new Response("Unable to load homepage", { status: 500 });
+  }
+  const target = translations.translations.find(
+    (translation) => translation.locale === locale && translation.status === "published" && translation.slug,
+  );
+  if (!target?.slug) return new Response(null, { status: 404 });
+
+  const targetResult = await getEmDashEntry("pages", target.slug, { locale });
+  if (targetResult.error) {
+    console.error(`[home:${locale}:${target.slug}] Failed to load homepage translation:`, targetResult.error);
+    return new Response("Unable to load homepage", { status: 500 });
+  }
+  if (!targetResult.entry || targetResult.fallbackLocale) return new Response(null, { status: 404 });
+  if (Astro.cache?.enabled) Astro.cache.set(targetResult.cacheHint);
+  homePage = targetResult.entry;
+}
+const blocks = homePage.data.layout ?? [];
+const heroBlock = blocks.find((block) => block._type === "profile_hero");
+const curatedBlocks = blocks.filter((block) => block._type === "curated_entries");
+// Page Blocks are editor ordered. Classify the three homepage collections by
+// purpose rather than index: older D1 datasets had a Posts block in the
+// Products slot, and section rendering must survive those legacy layouts.
+const productBlock = curatedBlocks.find((block) => block.items?.some((item) => item.collection === "products"));
+const researchBlock = curatedBlocks.find((block) => block._key === "blk0007120")
+  ?? curatedBlocks.find((block) => block.items?.some((item) => item.collection === "posts"));
+const scientificHrefs = {
+  research: researchBlock?.cta_url
+    ? localizeHomepageHref(researchBlock.cta_url)
+    : categoryHref("researches"),
+  about: heroBlock?.primary_cta_url
+    ? localizeHomepageHref(heroBlock.primary_cta_url)
+    : aboutHref,
+  products: productBlock?.cta_url
+    ? localizeHomepageHref(productBlock.cta_url)
+    : collectionIndexHref("products", locale),
+  patents: categoryHref("patents"),
+  services: collectionIndexHref("services", locale),
+};
+const curatedRequests = blocks.flatMap((block) =>
+  block._type === "curated_entries"
+    ? (block.items ?? []).flatMap((item) => item.collection ? [{ collection: item.collection, slug: item.entry_slug }] : [])
+    : [],
+);
+const uniqueRequests = [...new Map(curatedRequests.map((item) => [`${item.collection}:${item.slug}`, item])).values()];
+const resolved = await Promise.all(uniqueRequests.map(async ({ collection, slug }) => {
+  const result = await getEmDashEntry(collection, slug, { locale });
+  if (Astro.cache?.enabled) Astro.cache.set(result.cacheHint);
+  if (result.error) console.error(`[home-curated:${collection}:${slug}]`, result.error);
+  return { collection, slug, result };
+}));
+
+// Research images belong to published Posts and optional curated image overrides.
+// Resolve the first actual Portable Text figure through the media adapter rather
+// than using external Google Drive/WordPress URLs that can fail in browsers.
+const researchMediaBySlug = new Map<string, { figureUrl?: string; featuredUrl?: string }>();
+const sourceFigureUrl = (content: unknown): string | undefined => {
+  if (!Array.isArray(content)) return undefined;
+  const figure = content.find((block: unknown) => block !== null
+    && typeof block === "object" && (block as { _type?: unknown })._type === "image");
+  return figure ? resolveMediaUrl(figure) : undefined;
+};
+const researchMedia = (slug: string, content: unknown, featuredImage: unknown) => {
+  researchMediaBySlug.set(slug, {
+    figureUrl: sourceFigureUrl(content),
+    featuredUrl: resolveMediaUrl(featuredImage),
+  });
+};
+const researchEntryVisual = (
+  entry: CuratedEntryView & { overrideImage?: CuratedEntryView["image"] },
+) => {
+  const images = researchMediaBySlug.get(entry.slug);
+  return {
+    ...entry,
+    overrideImage: entry.overrideImage ?? images?.figureUrl ?? entry.image,
+    backupImageUrl: images?.featuredUrl,
+  };
+};
+const toResearchVisual = (
+  entry: CuratedEntryView,
+  content: unknown,
+) => {
+  const figureUrl = sourceFigureUrl(content);
+  return {
+    ...entry,
+    overrideImage: figureUrl ?? entry.image,
+    backupImageUrl: resolveMediaUrl(entry.image),
+  };
+};
+const curatedEntries: Record<string, CuratedEntryView> = {};
+for (const { collection, slug, result } of resolved) {
+  const entry = result.entry;
+  if (!entry || result.fallbackLocale) continue;
+  const data = entry.data;
+  if (collection === "posts" && "content" in data) {
+    researchMedia(slug, data.content, data.featured_image);
+  }
+  const category = collection === "posts" ? data.terms?.category?.[0]?.label : undefined;
+  const line = collection === "services" ? data.terms?.line?.[0]?.label : undefined;
+  const date = data.publishedAt ? formatDate(data.publishedAt) : data.original_date || undefined;
+  const meta = [category ?? line, date].filter(Boolean).join(" · ") || null;
+  curatedEntries[`${collection}:${slug}`] = {
+    collection,
+    slug,
+    title: data.title,
+    excerpt: data.excerpt,
+    href: entryHref(collection, entry, locale),
+    image: data.featured_image,
+    meta,
+  };
+}
+
+// Prepare real localized entries for the three centerpiece sections. This
+// remains correct when the published D1 homepage predates the newer seed.
+// The default English research selection mirrors the approved demo, but all
+// titles, images, copy, and destinations still come from published EmDash Posts.
+const approvedResearchSlugs = [
+  "high-frequency-resistive-switching-behavior-of-amorphous-tio2-and-nio",
+  "high-frequency-dielectric-characteristics-of-electrochromic-wo3-and-nio-films-with-linbo3-electrolyte",
+  "multi-layered-pcb-distributed-filter",
+  "rf-phase-shifters",
+  "5g-filters-diplexers-from-sub-6-ghz-to-mm-waves-transmit-perspective",
+] as const;
+const toView = (
+  collection: "posts" | "products" | "services",
+  entry: { id: string; data: { slug?: string | null; original_url?: string | null; title: string; excerpt?: string | null; featured_image?: CuratedEntryView["image"]; original_date?: string | null } },
+): CuratedEntryView => ({
+  collection,
+  slug: entry.data.slug || entry.id,
+  title: entry.data.title,
+  excerpt: entry.data.excerpt ?? undefined,
+  href: entryHref(collection, { id: entry.id, data: { slug: entry.data.slug, original_url: entry.data.original_url } }, locale),
+  image: entry.data.featured_image,
+  meta: entry.data.original_date || undefined,
+});
+
+// Products are a real EmDash collection, not Posts labelled "PRODUCTS".
+const productsListing = await loadListing("products", {
+  locale,
+  limit: 12,
+  orderBy: { published_at: "desc" },
+});
+if (Astro.cache?.enabled) Astro.cache.set(productsListing.cacheHint);
+if (productsListing.error) console.error(`[home-products:${locale}]`, productsListing.error);
+const productPreferredSlugs = ["10-ghz-116-variable-power-divider", "52-ghz-surface-mount-siw-bandpass-filter"];
+const cmsProductEntries = productsListing.error ? [] : productsListing.entries.map((entry) => toView("products", entry));
+const curatedProductEntries = (productBlock?.items ?? []).flatMap((item) => {
+  if (item.collection !== "products") return [];
+  const entry = curatedEntries[`products:${item.entry_slug}`];
+  return entry ? [{ ...entry, kicker: item.kicker, overrideImage: item.image }] : [];
+});
+const productsBySlug = new Map(cmsProductEntries.map((entry) => [entry.slug, entry]));
+const approvedProducts = locale === DEFAULT_SITE_LOCALE
+  ? productPreferredSlugs.flatMap((slug) => productsBySlug.get(slug) ? [productsBySlug.get(slug)!] : [])
+  : [];
+const chosenProductEntries = curatedProductEntries.length > 0
+  ? curatedProductEntries
+  : [...approvedProducts, ...cmsProductEntries.filter((entry) => !approvedProducts.some((selected) => selected.slug === entry.slug))].slice(0, 2);
+// Specifications are extracted from existing rich-text/summary records, not
+// hardcoded as mock product facts or added as undocumented Content Model fields.
+const productFactsCopy = getScientificCopy(locale).home;
+const extractPlainText = (input: unknown): string => {
+  if (typeof input === "string") return input;
+  if (Array.isArray(input)) return input.map(extractPlainText).join(" ");
+  if (input && typeof input === "object") {
+    const data = input as Record<string, unknown>;
+    return [data.text, data.children].map(extractPlainText).join(" ");
+  }
+  return "";
+};
+const productEntries = chosenProductEntries.map((item) => {
+  const record = productsListing.entries.find((entry) => (entry.data.slug || entry.id) === item.slug);
+  const content = `${item.title} ${item.excerpt ?? ""} ${extractPlainText(record?.data.description)}`;
+  const specs: Array<{ value: string; label: string }> = [];
+  const frequency = content.match(/\b(\d+(?:\.\d+)?)\s*GHz\b/i);
+  const ratio = content.match(/\b(\d+)\s*:\s*(\d+)\b/);
+  const stages = content.match(/\b(\d+)\s+attenuation stages\b/i);
+  const quality = content.match(/\bQ\s+factor of over\s+(\d+)\b/i);
+  const power = content.match(/\bRF powers? up to\s+(\d+(?:\.\d+)?)\s*W\b/i);
+  if (frequency) specs.push({ value: `${frequency[1]} GHz`, label: productFactsCopy.frequencyLabel });
+  if (ratio) specs.push({ value: `${ratio[1]} : ${ratio[2]}`, label: productFactsCopy.portsLabel });
+  if (stages) specs.push({ value: stages[1], label: productFactsCopy.stagesLabel });
+  if (!ratio && quality) specs.push({ value: `>${quality[1]}`, label: productFactsCopy.qualityLabel });
+  if (!ratio && power) specs.push({ value: `${power[1]} W`, label: productFactsCopy.powerLabel });
+  return { ...item, specs: specs.slice(0, 3) };
+});
+
+const researchCuratedEntries = (researchBlock?.items ?? []).flatMap((item) => {
+  if (item.collection !== "posts") return [];
+  const entry = curatedEntries[`posts:${item.entry_slug}`];
+  return entry ? [{ ...entry, kicker: item.kicker, overrideImage: item.image }] : [];
+});
+let researchEntries = researchCuratedEntries.map(researchEntryVisual);
+const matchesApprovedResearch = researchCuratedEntries.length === approvedResearchSlugs.length
+  && researchCuratedEntries.every((entry, i) => entry.slug === approvedResearchSlugs[i]);
+if (!matchesApprovedResearch && locale === DEFAULT_SITE_LOCALE) {
+  const demoEntries = await Promise.all(approvedResearchSlugs.map(async (slug) => {
+    const response = await getEmDashEntry("posts", slug, { locale });
+    if (Astro.cache?.enabled) Astro.cache.set(response.cacheHint);
+    if (response.error) console.error(`[home-research:${locale}:${slug}]`, response.error);
+    if (!response.entry || response.fallbackLocale) return null;
+    return toResearchVisual(toView("posts", response.entry), response.entry.data.content);
+  }));
+  const found = demoEntries.filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+  if (found.length > 0) researchEntries = found;
+}
+// The category filter must use the actual published locale's term slug,
+// just as the category archive route does. The English identity is not a
+// valid filter for translated terms (e.g. Japanese 研究).
+const researchCategorySlug = locale === DEFAULT_SITE_LOCALE
+  ? "researches"
+  : categoryNavigationResult.items.find(({ source }) => source.slug === "researches")?.target.slug;
+if (researchEntries.length === 0 && researchCategorySlug) {
+  const listing = await loadListing("posts", { locale, where: { category: researchCategorySlug }, orderBy: { published_at: "desc" }, limit: 5 });
+  if (Astro.cache?.enabled) Astro.cache.set(listing.cacheHint);
+  if (listing.error) console.error(`[home-research-list:${locale}]`, listing.error);
+  if (!listing.error) researchEntries = listing.entries.map((entry) =>
+    toResearchVisual(toView("posts", entry), entry.data.content));
+}
+
+// Older published D1 Home entries (including all seven translations) predate
+// the approved `expertise` Block Type. Preserve CMS-owned blocks when present;
+// otherwise display the exact three approved homepage capability cards rather
+// than three unrelated Services entries. This does not reseed or mutate D1.
+const expertiseFallback = getScientificExpertiseFallback(locale);
+
+// Optional curated showcases: the demo highlights patent documentation and
+// one workshop/tutorial/solution, while the source Page Blocks currently only
+// list general posts and services. Use existing published EmDash entries rather
+// than duplicating titles/images/URLs in the homepage composition or seed.
+const showcaseCategories = ["patents", "workshops", "tutorials", "solutions"] as const;
+const showcaseResults = await Promise.all(showcaseCategories.map(async (category) => {
+  const listing = await loadListing("posts", {
+    locale,
+    where: { category },
+    orderBy: { published_at: "desc" },
+    limit: 1,
+  });
+  if (Astro.cache?.enabled) Astro.cache.set(listing.cacheHint);
+  if (listing.error) {
+    console.error(`[home-showcase:${locale}:${category}]`, listing.error);
+    return { category, entry: null };
+  }
+  const post = listing.entries[0];
+  if (!post) return { category, entry: null };
+  const entry: CuratedEntryView = {
+    collection: "posts",
+    slug: post.data.slug || post.id,
+    title: post.data.title,
+    excerpt: post.data.excerpt,
+    href: entryHref("posts", post, locale),
+    image: post.data.featured_image,
+    meta: post.data.original_date || undefined,
+  };
+  return { category, entry };
+}));
+const showcases: Partial<Record<(typeof showcaseCategories)[number], CuratedEntryView>> = {};
+for (const item of showcaseResults) if (item.entry) showcases[item.category] = item.entry;
+
+const { siteTitle } = identityResult.identity;
+const homeSeo = getSeoMeta(homePage, {
+  siteTitle,
+  siteUrl: Astro.url.origin,
+  path: homeHref(locale),
+});
+---
+
+<Base scientificPage="homepage" title={homeSeo.title} pageTitle={homeSeo.ogTitle} description={homeSeo.description} image={homeSeo.ogImage} canonical={homeSeo.canonical} robots={homeSeo.robots} content={{ collection: "pages", id: homePage.data.id, slug: homePage.id, home: true }}>
+  <ScientificHomePage blocks={blocks} layoutEdit={homePage.edit.layout} {locale} {curatedEntries} hrefs={scientificHrefs} showcases={showcases} {researchEntries} {productEntries} {expertiseFallback} />
+</Base>

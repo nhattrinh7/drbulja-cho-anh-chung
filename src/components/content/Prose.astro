@@ -1,0 +1,276 @@
+---
+import type { HTMLAttributes } from "astro/types";
+import type { PortableTextBlock } from "emdash";
+import PortableContentImage from "./PortableContentImage.astro";
+import PortableInline from "./PortableInline.astro";
+import PortableReferences from "./PortableReferences.astro";
+
+type ProseScale = "base" | "large";
+type AnyBlock = PortableTextBlock & Record<string, any>;
+type ListNode = { kind: "list"; ordered: boolean; items: AnyBlock[] };
+type BlockNode = { kind: "block"; block: AnyBlock };
+type EquationNode = { kind: "equation"; formula: AnyBlock; numberBlock: AnyBlock };
+type FeatureItem = { icon: AnyBlock; textBlock: AnyBlock };
+type FeatureGridNode = { kind: "feature-grid"; items: FeatureItem[] };
+type MetadataNode = { kind: "metadata"; items: AnyBlock[] };
+type RenderNode = ListNode | BlockNode | EquationNode | FeatureGridNode | MetadataNode;
+
+interface Props extends HTMLAttributes<"div"> {
+  content?: PortableTextBlock[];
+  scale?: ProseScale;
+}
+
+const { content, scale = "base", class: className, ...rest } = Astro.props;
+const blocks = (content ?? []) as AnyBlock[];
+const plainBlockText = (block?: AnyBlock) =>
+  block?._type === "block"
+    ? (block.children ?? []).map((child: AnyBlock) => String(child?.text ?? "")).join("").trim()
+    : "";
+const metadataPattern = /^(?:Publication number|Patent number|Patent Publication Number|Patent Grant number|Type|Filed|Publication Date|Publication date|Date of Patent|Applicant|Assignee|Inventor|Inventors|Primary Examiner|Assistant Examiner|Application Number):/;
+const isMetadataBlock = (block?: AnyBlock) => block?._type === "block" && block.style !== "h2" && metadataPattern.test(plainBlockText(block));
+const normalizedText = (value: unknown) => String(value ?? "").trim().toLocaleLowerCase();
+const imageAlt = (block?: AnyBlock) =>
+  normalizedText(
+    block?.alt ??
+    block?.asset?.$media?.alt ??
+    block?.asset?.alt ??
+    block?.asset?.meta?.alt
+  );
+const imageFilename = (block?: AnyBlock) =>
+  normalizedText(
+    block?.filename ??
+    block?.asset?.$media?.filename ??
+    block?.asset?.filename ??
+    block?.asset?.meta?.filename
+  );
+const imageDimension = (value: unknown) => {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? number : undefined;
+};
+const isFeaturePair = (icon?: AnyBlock, textBlock?: AnyBlock, sectionHeading = "") => {
+  if (
+    icon?._type !== "image" ||
+    textBlock?._type !== "block" ||
+    textBlock.style === "h2" ||
+    textBlock.listItem
+  ) return false;
+
+  const alt = imageAlt(icon).replace(/[\s_]+/g, "-");
+  const filename = imageFilename(icon);
+  const width = imageDimension(icon.width ?? icon.asset?.$media?.width ?? icon.asset?.width);
+  const height = imageDimension(icon.height ?? icon.asset?.$media?.height ?? icon.asset?.height);
+  const namedIcon = alt === "design-icon" || /(?:^|[-_])(icon|cpu)(?:[-_.]|$)/.test(filename);
+  const smallImage = width !== undefined && height !== undefined && width <= 160 && height <= 160;
+
+  return namedIcon || (normalizedText(sectionHeading) === "main features" && smallImage);
+};
+
+const equationNumber = (block?: AnyBlock) => {
+  const match = plainBlockText(block).match(/^\((\d{1,3})\)$/);
+  return match?.[1] ?? null;
+};
+
+const taggedEquationSource = (formula: AnyBlock, numberBlock: AnyBlock) => {
+  const source = String(formula?.code ?? "").trim();
+  const number = equationNumber(numberBlock);
+  return number ? `${source}\\tag{${number}}` : source;
+};
+
+const nodes: RenderNode[] = [];
+let activeSectionHeading = "";
+for (let index = 0; index < blocks.length; index += 1) {
+  const block = blocks[index];
+  const next = blocks[index + 1];
+
+  if (block?._type === "block" && block.style === "h2") {
+    activeSectionHeading = plainBlockText(block);
+  }
+
+  if (isMetadataBlock(block)) {
+    const items = [block];
+    while (index + 1 < blocks.length && isMetadataBlock(blocks[index + 1])) { items.push(blocks[index + 1]); index += 1; }
+    nodes.push({ kind: "metadata", items });
+    continue;
+  }
+
+  // The migration keeps an equation number as the next ordinary Portable Text block.
+  // Pair it at render time and feed it to KaTeX as \tag{n}; this keeps the seed
+  // editable while letting KaTeX own same-row, right-aligned equation numbering.
+  if (
+    block?._type === "code" &&
+    block.language === "latex" &&
+    next?._type === "block" &&
+    /^\(\d{1,3}\)$/.test(plainBlockText(next))
+  ) {
+    nodes.push({ kind: "equation", formula: block, numberBlock: next });
+    index += 1;
+    continue;
+  }
+
+  if (isFeaturePair(block, next, activeSectionHeading)) {
+    const items: FeatureItem[] = [];
+    let cursor = index;
+
+    while (isFeaturePair(blocks[cursor], blocks[cursor + 1], activeSectionHeading)) {
+      items.push({ icon: blocks[cursor], textBlock: blocks[cursor + 1] });
+      cursor += 2;
+    }
+
+    nodes.push({ kind: "feature-grid", items });
+    index = cursor - 1;
+    continue;
+  }
+
+  if (block?._type === "block" && block.listItem) {
+    const ordered = block.listItem === "number";
+    const previous = nodes.at(-1);
+    if (previous?.kind === "list" && previous.ordered === ordered) previous.items.push(block);
+    else nodes.push({ kind: "list", ordered, items: [block] });
+  } else {
+    nodes.push({ kind: "block", block });
+  }
+}
+
+const styleTag = (style?: string) => {
+  if (style === "h1") return "h2"; // public entry/page title already owns H1
+  if (["h2", "h3", "h4", "h5", "h6"].includes(style ?? "")) return style as "h2"|"h3"|"h4"|"h5"|"h6";
+  if (style === "blockquote") return "blockquote";
+  return "p";
+};
+---
+
+<div class:list={["prose", className]} data-scale={scale} data-portable-references {...rest}>
+  {content === undefined ? <slot /> : nodes.map((node) => {
+    if (node.kind === "list") {
+      const ListTag = node.ordered ? "ol" : "ul";
+      return <ListTag>{node.items.map((item) => <li><PortableInline children={item.children ?? []} markDefs={item.markDefs} allowMath /></li>)}</ListTag>;
+    }
+
+    if (node.kind === "metadata") {
+      return <div class="portable-metadata">{node.items.map((item) => <p><PortableInline children={item.children ?? []} markDefs={item.markDefs} allowMath={false} /></p>)}</div>;
+    }
+
+    if (node.kind === "feature-grid") {
+      return (
+        <div class="portable-feature-grid">
+          {node.items.map((item, index) => (
+            <div class="portable-feature-card">
+              <span class="portable-feature-index" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
+              <div class="portable-feature-icon" aria-hidden="true"><PortableContentImage node={item.icon} /></div>
+              <p><PortableInline children={item.textBlock.children ?? []} markDefs={item.textBlock.markDefs} allowMath /></p>
+            </div>
+          ))}
+        </div>
+      );
+    }
+
+    if (node.kind === "equation") {
+      const source = taggedEquationSource(node.formula, node.numberBlock);
+      const fallbackNumber = plainBlockText(node.numberBlock);
+      return (
+        <div class="math-equation-row">
+          <div class="math-display-source math-display-source--tagged" data-katex-source={source} data-katex-display="true">
+            <code>{`${String(node.formula.code ?? "")}  ${fallbackNumber}`}</code>
+          </div>
+        </div>
+      );
+    }
+
+    const block = node.block;
+    if (block._type === "block") {
+      const Tag = styleTag(block.style);
+      return <Tag><PortableInline children={block.children ?? []} markDefs={block.markDefs} allowMath /></Tag>;
+    }
+
+    if (block._type === "code") {
+      if (block.language === "latex") {
+        return <div class="math-display-source" data-katex-source={String(block.code ?? "")} data-katex-display="true"><code>{String(block.code ?? "")}</code></div>;
+      }
+      return <pre><code class={block.language ? `language-${block.language}` : undefined}>{String(block.code ?? "")}</code></pre>;
+    }
+
+    if (block._type === "image" && block.asset) {
+      // EmDash Portable Text image blocks must be passed as `node`. The built-in
+      // renderer owns media resolution, intrinsic/display dimensions, alignment,
+      // alt text and caption, so the image stays exactly where it appears in PT.
+      return <PortableContentImage node={block} />;
+    }
+
+    if (block._type === "table") {
+      return (
+        <div class="portable-table-scroll">
+          <table>
+            <tbody>
+              {(block.rows ?? []).map((row: AnyBlock) => (
+                <tr>
+                  {(row.cells ?? []).map((cell: AnyBlock) => {
+                    const CellTag = cell.isHeader ? "th" : "td";
+                    return <CellTag><PortableInline children={cell.content ?? []} markDefs={[]} allowMath={false} /></CellTag>;
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+    }
+
+    if (block._type === "horizontalRule") return <hr />;
+    return null;
+  })}
+</div>
+<PortableReferences />
+
+<style>
+  @layer components {
+    .prose { color: var(--color-text); line-height: var(--leading-relaxed); }
+    .prose[data-scale="base"] { font-size: var(--font-size-base); }
+    .prose[data-scale="large"] { font-size: var(--font-size-lg); }
+    .prose :global(p) { margin: 0 0 1.5em; }
+    .prose :global(h2) { margin: 2.4em 0 .7em; font-size: clamp(1.9rem,3vw,2.8rem); line-height: 1.08; scroll-margin-top: calc(var(--nav-height) + 1rem); }
+    .prose :global(h3) { margin: 2em 0 .55em; font-size: clamp(1.45rem,2.2vw,2rem); line-height: 1.15; scroll-margin-top: calc(var(--nav-height) + 1rem); }
+    .prose :global(h4) { margin: 1.8em 0 .45em; font-size: 1.2rem; }
+    .prose :global(blockquote) { margin: 2em 0; padding: 1.2rem 1.5rem; color: var(--color-text-secondary); border-left: 3px solid var(--dr-orange); background: #eee6dc; }
+    .prose :global(pre) { margin: 2em 0; padding: 1.2rem; overflow-x: auto; color: #f6efe8; background: var(--dr-black); border: 1px solid #36312f; font-family: var(--font-mono); font-size: .84rem; line-height: 1.6; }
+    .prose :global(code) { font-family: var(--font-mono); font-size: .9em; }
+    .prose :global(p code),.prose :global(li code) { padding: .12em .32em; background: #e8dfd4; }
+    .prose :global(ul),.prose :global(ol) { margin: 0 0 1.5em; padding-left: 1.4em; }
+    .prose :global(li) { margin-bottom: .55em; }
+    .prose :global(figure) { margin: 2em 0; }
+    /* EmDash's PT Image renderer already applies saved display dimensions/alignment.
+       These rules only enforce the public-site contract: no upscale, no overflow. */
+    .prose :global(.emdash-image) { max-width: 100%; }
+    .prose :global(.emdash-image img) { display: block; width: auto; max-width: 100%; height: auto; }
+    .prose :global(figcaption) { margin-top: .6rem; color: var(--color-muted); font-size: .78rem; line-height: 1.45; }
+    .portable-table-scroll { max-width: 100%; margin: 2em 0; overflow-x: auto; }
+    .portable-table-scroll table { width: 100%; border-collapse: collapse; font-size: .92em; }
+    .portable-table-scroll :is(th,td) { padding: .7rem .8rem; border: 1px solid var(--dr-line); text-align: left; vertical-align: top; }
+    .portable-table-scroll th { background: #e8dfd4; font-weight: 700; }
+    .portable-metadata { margin: 0 0 1.8em; padding: 1rem 1.1rem; border-left: 2px solid var(--dr-orange); background: #eee6dc; }
+    .portable-metadata :global(p) { margin: 0 0 .35rem; }
+    .portable-metadata :global(p:last-child) { margin-bottom: 0; }
+    .portable-feature-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1rem; margin: 1.15em 0 2.4em; }
+    .portable-feature-card { position: relative; display: grid; grid-template-columns: 58px minmax(0,1fr); align-items: center; gap: 1rem; min-height: 8.5rem; padding: 1.25rem 1.35rem; overflow: hidden; color: #2f2924; border: 1px solid #ddd3c8; background: #fff; box-shadow: 0 10px 24px rgba(45,35,27,.07); }
+    .portable-feature-index { position: absolute; top: .65rem; right: .75rem; color: #a76627; font-family: var(--font-mono); font-size: .55rem; letter-spacing: .12em; }
+    .portable-feature-icon { display: flex; width: 58px; height: 58px; align-items: center; justify-content: center; margin: 0; overflow: hidden; border: 1px solid #dfc4a6; background: #faf5ef; }
+    .portable-feature-icon :global(figure),
+    .portable-feature-icon :global(.emdash-image) { display: flex; flex: 0 0 44px; width: 44px; height: 44px; max-width: 44px; align-items: center; justify-content: center; margin: 0 !important; padding: 0; }
+    .portable-feature-icon :global(.emdash-image img) { display: block; width: 44px !important; height: 44px !important; max-width: 44px; max-height: 44px; margin: 0; object-fit: contain; filter: brightness(0); }
+    .portable-feature-card :global(p) { position: relative; z-index: 1; margin: 0; color: #3d342d !important; font-size: .92em; line-height: 1.55; }
+    .math-display-source { max-width: 100%; margin: 2em 0; overflow-x: auto; color: var(--dr-ink); }
+    .math-display-source > code { display: block; padding: 1rem; color: var(--dr-ink); background: #eee6dc; font-family: var(--font-mono); font-size: .9rem; white-space: pre-wrap; }
+    .math-display-source[data-katex-rendered="true"] > code { display: none; }
+    .math-equation-row { display: block; width: 100%; max-width: 100%; margin: 2em 0; overflow-x: auto; }
+    .math-equation-row .math-display-source { width: 100%; max-width: none; margin: 0; overflow-x: visible; }
+    .math-equation-row :global(.katex-display) { width: 100%; margin: 0; }
+    .math-equation-row :global(.katex-display > .katex) { width: 100%; }
+    .math-inline { display: inline-block; max-width: 100%; vertical-align: -.05em; }
+    .prose :global(hr) { margin: 3em 0; border: 0; border-top: 1px solid var(--dr-line); }
+    .prose :global(a) { color: inherit; text-decoration: underline; text-decoration-color: var(--dr-orange); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+    .prose :global(a:hover),.prose :global(a:focus-visible) { color: #9b6426; }
+    @media (max-width: 700px) {
+      .portable-feature-grid { grid-template-columns: 1fr; }
+      .portable-feature-card { min-height: 7.5rem; }
+    }
+  }
+</style>

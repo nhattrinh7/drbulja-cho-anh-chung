@@ -1,0 +1,25 @@
+---
+import { FieldImage } from "@components/media";
+import type { ProductCardDataProps } from "@components/product";
+import type { SiteLocale } from "@site/config/locale";
+import { getPresentationCopy } from "@site/config/presentation-copy";
+import ArchiveHero from "@site/ArchiveHero.astro";
+interface ArchiveLink {label:string;href:string;current?:boolean}
+interface Labels { eyebrow:string;title:string;summary:string;typesNavigation:string;all:string;empty:string;firstPage:string;nextPage:string;pagination:string;type:string;tags:string }
+interface Props { locale:SiteLocale;products?:readonly ProductCardDataProps[];types?:readonly ArchiveLink[];allHref:string;firstPageHref?:string;nextPageHref?:string;labels:Labels;heroTitle?:string;heroIntro?:string|null;heroMeta?:string|null; }
+const {locale,products=[],types=[],allHref,firstPageHref,nextPageHref,labels,heroTitle,heroIntro,heroMeta}=Astro.props;
+const copy=getPresentationCopy(locale).archive;
+---
+<ArchiveHero {locale} eyebrow={labels.eyebrow} title={heroTitle??labels.title} intro={heroIntro??labels.summary} meta={heroMeta} artLabel={copy.journal} variant="products" />
+<section class="archive-body archive-body-products"><div class="shell">
+  <nav class="dr-filter-bar" aria-label={labels.typesNavigation}><a href={allHref} aria-current={types.some(t=>t.current)?undefined:"page"}>{labels.all}</a>{types.map(t=><a href={t.href} aria-current={t.current?"page":undefined}>{t.label}</a>)}</nav>
+  <div class="archive-toolbar"><div class="archive-counter"><strong>{products.length.toString().padStart(2,"0")}</strong><span>{copy.originalTitlesOnPage}</span></div><label class="archive-search-wrap"><span>{copy.filterByTitle}</span><input type="search" data-filter-titles placeholder={copy.searchProducts} aria-label={copy.filterTitlesAria}/></label></div>
+  {products.length>0?<div class="product-deck">{products.map((product,index)=><a class="product-story-card" href={product.href} data-title={product.title.toLocaleLowerCase(locale)}>
+    <div class="product-story-visual">{product.featuredImage?<FieldImage image={product.featuredImage}/>:<span class="product-story-noimage">{copy.noSourceImage}</span>}</div>
+    <span class="item-index">{String(index+1).padStart(2,"0")}</span>
+    <span class="archive-entry"><strong>{product.title}</strong><small>{(product.types??[]).map(t=>t.label).join(" · ")}{product.excerpt&&<span class="product-summary">{product.excerpt}</span>}</small></span>
+    <span class="item-arrow" aria-hidden="true">↗</span>
+  </a>)}</div>:<p class="empty-state">{labels.empty}</p>}
+  <p class="empty-state" data-filter-empty hidden>{copy.noMatchingProducts}</p>
+  {(firstPageHref||nextPageHref)&&<nav class="dr-archive-pagination" aria-label={labels.pagination}>{firstPageHref?<a href={firstPageHref}>{labels.firstPage}</a>:<span/>}{nextPageHref&&<a href={nextPageHref}>{labels.nextPage}</a>}</nav>}
+</div></section>

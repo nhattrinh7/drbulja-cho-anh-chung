@@ -1,0 +1,49 @@
+---
+import { sanitizeHref } from "emdash";
+
+interface MarkDef {
+  _key?: string;
+  _type?: string;
+  href?: string;
+  url?: string;
+  [key: string]: unknown;
+}
+
+interface Props {
+  text?: string | null;
+  marks?: readonly string[] | null;
+  markDefs?: readonly MarkDef[] | null;
+}
+
+const { text = "", marks: rawMarks, markDefs: rawMarkDefs } = Astro.props;
+const marks = rawMarks ?? [];
+const markDefs = rawMarkDefs ?? [];
+const [mark, ...rest] = marks;
+const linkDef = markDefs.find((item) => item?._key === mark);
+const rawHref = linkDef && typeof (linkDef.href ?? linkDef.url) === "string" ? String(linkDef.href ?? linkDef.url) : null;
+const safeHref = rawHref ? sanitizeHref(rawHref) : null;
+---
+
+{
+  mark ? (
+    mark === "strong" ? (
+      <strong><Astro.self text={text} marks={rest} {markDefs} /></strong>
+    ) : mark === "em" ? (
+      <em><Astro.self text={text} marks={rest} {markDefs} /></em>
+    ) : mark === "superscript" ? (
+      <sup><Astro.self text={text} marks={rest} {markDefs} /></sup>
+    ) : mark === "subscript" ? (
+      <sub><Astro.self text={text} marks={rest} {markDefs} /></sub>
+    ) : mark === "code" ? (
+      <code><Astro.self text={text} marks={rest} {markDefs} /></code>
+    ) : mark === "underline" ? (
+      <u><Astro.self text={text} marks={rest} {markDefs} /></u>
+    ) : safeHref ? (
+      <a href={safeHref}><Astro.self text={text} marks={rest} {markDefs} /></a>
+    ) : (
+      <Astro.self text={text} marks={rest} {markDefs} />
+    )
+  ) : (
+    text
+  )
+}

@@ -1,0 +1,44 @@
+---
+import { Blocks, defineBlockComponents } from "emdash/ui";
+import type { PageLayoutBlock } from "../../../emdash-env";
+import CtaBlock from "./CtaBlock.astro";
+import FaqBlock from "./FaqBlock.astro";
+import FeatureGridBlock from "./FeatureGridBlock.astro";
+import HeroBlock from "./HeroBlock.astro";
+import MediaTextBlock from "./MediaTextBlock.astro";
+import StatsBlock from "./StatsBlock.astro";
+
+type GenericPageLayoutBlock = Extract<
+  PageLayoutBlock,
+  { _type: "hero" | "feature_grid" | "media_text" | "stats" | "faq" | "cta" }
+>;
+
+interface Props {
+  value?: PageLayoutBlock[] | null;
+}
+
+const { value: rawValue } = Astro.props;
+const value = rawValue ?? [];
+const genericBlockTypes = new Set<GenericPageLayoutBlock["_type"]>([
+  "hero",
+  "feature_grid",
+  "media_text",
+  "stats",
+  "faq",
+  "cta",
+]);
+const genericValue = value.filter(
+  (block): block is GenericPageLayoutBlock => genericBlockTypes.has(block._type as GenericPageLayoutBlock["_type"]),
+);
+
+const components = defineBlockComponents<GenericPageLayoutBlock>({
+  hero: HeroBlock,
+  feature_grid: FeatureGridBlock,
+  media_text: MediaTextBlock,
+  stats: StatsBlock,
+  faq: FaqBlock,
+  cta: CtaBlock,
+});
+---
+
+<Blocks value={genericValue} components={components} />

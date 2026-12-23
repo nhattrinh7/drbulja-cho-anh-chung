@@ -1,0 +1,64 @@
+---
+import { FieldImage } from "@components/media";
+import type { ProductCardDataProps } from "@components/product";
+import type { SiteLocale } from "@site/config/locale";
+import { getSiteMessages } from "@site/config/messages";
+import { getPresentationCopy } from "@site/config/presentation-copy";
+import { getScientificCopy, interpolateScientificCopy } from "@site/config/scientific-copy";
+
+interface TypeLink { label: string; href: string }
+interface Props {
+  locale: SiteLocale;
+  products: readonly ProductCardDataProps[];
+  types?: readonly TypeLink[];
+  allHref: string;
+  firstPageHref?: string;
+  nextPageHref?: string;
+  heroTitle?: string | null;
+  heroIntro?: string | null;
+  heroMeta?: string | null;
+}
+const { locale, products, types = [], allHref, firstPageHref, nextPageHref, heroTitle, heroIntro, heroMeta } = Astro.props;
+const messages = getSiteMessages(locale);
+const archiveCopy = getPresentationCopy(locale).archive;
+const copy = getScientificCopy(locale).products;
+const featured = products[0];
+const featuredSpecs = (featured?.attributes ?? []).flatMap((attribute) => {
+  const value = attribute.values?.filter(Boolean).join(", ") ?? "";
+  return value ? [{ label: attribute.label, value }] : [];
+}).slice(0, 3);
+const grouped = new Map<string, ProductCardDataProps[]>();
+for (const product of products.slice(featured ? 1 : 0)) {
+  const key = product.types?.[0]?.label ?? messages.products.title;
+  const group = grouped.get(key) ?? [];
+  group.push(product);
+  grouped.set(key, group);
+}
+const title = heroTitle || messages.products.title;
+const intro = heroIntro || messages.products.description;
+const attrValue = (product: ProductCardDataProps) => product.attributes?.[0]?.values?.[0] ?? product.attributes?.[0]?.label ?? "";
+---
+
+<div class="scientific-products-page">
+  <div class="hero-outer shell">
+    <section class="product-hero scientific-hero-frame" aria-label={title}>
+      <h1 class="sr-only">{title}</h1>
+      <picture class="hero-art"><source media="(max-width: 850px)" srcset="/scientific-redesign/pages/products/images/products-hero-device-mobile.webp" /><img src="/scientific-redesign/pages/products/images/products-hero-approved.webp" width="1672" height="557" alt="" fetchpriority="high" /></picture>
+      <span class="mobile-hero-wash" aria-hidden="true"></span>
+      <a class="hero-hotspot" href="#products" aria-label={copy.exploreCatalogue}><span class="sr-only">{copy.exploreCatalogue}</span></a>
+      <div class="hero-mobile-copy scientific-hero-localized-copy"><p class="hero-mobile-kicker">{copy.spectrumEngineering}</p><h2>{title}<span>.</span></h2><p>{intro}</p><a class="hero-mobile-cta" href="#products">{copy.viewProducts} <span>↗</span></a></div>
+    </section>
+  </div>
+
+  <section class="catalogue shell scientific-filter-scope" id="products" aria-labelledby="catalogue-title">
+    <div class="catalogue-intro"><div><p class="eyebrow">{copy.portfolio}</p><h2 id="catalogue-title">{copy.rangeTitle}<span>.</span></h2></div><p>{intro}</p></div>
+    <div class="catalogue-controls"><div class="filter-tabs" aria-label={messages.products.typesNavigation}><a class="filter-tab selected" href={allHref}>{messages.products.all} <span>{String(products.length).padStart(2,"0")}</span></a>{types.slice(0,4).map((type)=><a class="filter-tab" href={type.href}>{type.label}</a>)}</div><label class="search-field"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16.1 16.1 4.5 4.5"></path></svg><input type="search" autocomplete="off" placeholder={archiveCopy.searchProducts} aria-label={archiveCopy.filterTitlesAria} data-filter-titles /></label></div>
+    <div class="catalogue-status"><span>{interpolateScientificCopy(copy.showingRecords, { count: products.length })}</span>{heroMeta && <span class="status-note">{heroMeta}</span>}</div>
+
+    {featured && <article class="feature product-entry" data-title={`${featured.title} ${featured.excerpt ?? ""}`.toLocaleLowerCase()}><div class="feature-content"><p class="eyebrow">{copy.spotlight} <span class="muted-divider">/</span> 01</p><h3>{featured.title}</h3>{featured.excerpt && <p class="feature-desc">{featured.excerpt}</p>}{featuredSpecs.length > 0 && <div class="feature-specs">{featuredSpecs.map((spec)=><div><strong>{spec.value}</strong><span>{spec.label}</span></div>)}</div>}<a class="feature-action" href={featured.href}>{copy.exploreRecord} <span>↗</span></a></div><div class="feature-visual"><div class="figure-box figure-large"><a class="figure-open" href={featured.href}>{featured.featuredImage ? <FieldImage image={featured.featuredImage} alt={featured.title} /> : <span class="figure-fallback">RF / PRODUCT</span>}</a></div><p class="media-note">{copy.figure}</p></div></article>}
+
+    {[...grouped.entries()].map(([group, items], groupIndex) => <section class="catalogue-group"><div class="group-heading"><h3>{group}</h3><span>{String(groupIndex+1).padStart(2,"0")} / {items.length} {items.length===1?copy.record:copy.records}</span></div>{items.map((product)=><article class="product-row product-entry" data-title={`${product.title} ${product.excerpt ?? ""}`.toLocaleLowerCase()}><div class="row-media"><div class="figure-box"><a class="figure-open" href={product.href}>{product.featuredImage ? <FieldImage image={product.featuredImage} alt={product.title} /> : <span class="figure-fallback">RF / PRODUCT</span>}</a></div></div><div class="row-body"><p class="row-type">{product.types?.[0]?.label ?? copy.spectrumEngineering}</p><h3>{product.title}</h3>{product.excerpt && <p class="row-description">{product.excerpt}</p>}</div><div class="row-facts">{attrValue(product) && <strong>{attrValue(product)}</strong>}<span>{product.tags?.[0]?.label ?? copy.technicalRecord}</span></div><a class="row-action" href={product.href}><span>{copy.viewRecord}</span><span>↗</span></a></article>)}</section>)}
+    <p data-filter-empty hidden>{archiveCopy.noMatchingProducts}</p>
+    {(firstPageHref || nextPageHref) && <nav class="scientific-pagination" aria-label={messages.products.pagination}>{firstPageHref && <a href={firstPageHref}>← {messages.products.firstPage}</a>}{nextPageHref && <a href={nextPageHref}>{messages.products.nextPage} →</a>}</nav>}
+  </section>
+</div>

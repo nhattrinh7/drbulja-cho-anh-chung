@@ -1,0 +1,182 @@
+---
+import { FieldImage } from "@components/media";
+import type { PostCardDataProps } from "@components/post";
+import type { SiteLocale } from "@site/config/locale";
+import { getSiteMessages } from "@site/config/messages";
+import { getPresentationCopy } from "@site/config/presentation-copy";
+import { getScientificCopy } from "@site/config/scientific-copy";
+
+type ScientificCategoryPage = "researches" | "workshops" | "patents" | "tutorials" | "solutions";
+
+interface Props {
+  page: ScientificCategoryPage;
+  locale: SiteLocale;
+  label: string;
+  heroTitle?: string | null;
+  heroIntro?: string | null;
+  heroMeta?: string | null;
+  posts: readonly PostCardDataProps[];
+  firstPageHref?: string;
+  nextPageHref?: string;
+  closingHrefs?: { patents: string; about: string; contact: string };
+}
+
+const { page, locale, label, heroTitle, heroIntro, heroMeta, posts, firstPageHref, nextPageHref, closingHrefs } = Astro.props;
+const messages = getSiteMessages(locale);
+const archiveCopy = getPresentationCopy(locale).archive;
+const scientificCopy = getScientificCopy(locale);
+const title = heroTitle || label;
+const intro = heroIntro || label;
+const featured = posts[0];
+const rest = posts.slice(page === "researches" && featured ? 1 : 0);
+const imageBase = `/scientific-redesign/pages/${page}/images`;
+const displayDate = (post: PostCardDataProps) => post.published?.label ?? "";
+const topic = (post: PostCardDataProps) => post.categories?.[0]?.label ?? label;
+---
+
+<div class:list={["scientific-category-page", `scientific-${page}`]}>
+  {page === "researches" && (
+    <>
+      <section class="hero hero-banner-section" aria-labelledby="research-title">
+        <h1 class="sr-only" id="research-title">{title}</h1>
+        <p class="sr-only">{intro}</p>
+        <div class="hero-banner-inner scientific-hero-frame">
+          <div class="hero-banner-desktop">
+            <img class="hero-banner-image" src={`${imageBase}/researches-approved-hero.webp`} alt="" aria-hidden="true" width="2048" height="682" fetchpriority="high" />
+            <div class="hero-banner-desktop-copy scientific-hero-localized-copy">
+              <p class="scientific-hero-kicker"><span aria-hidden="true"></span>{archiveCopy.archive}</p>
+              <div class="scientific-hero-title" aria-hidden="true">{title}<i>.</i></div>
+              <p class="scientific-hero-lede">{intro}</p>
+              <a class="scientific-hero-cta" href="#archive">{scientificCopy.research.exploreResearch} <span aria-hidden="true">↗</span></a>
+            </div>
+          </div>
+          <div class="hero-banner-mobile">
+            <div class="mobile-hero-label"><span class="mobile-orange-rule" aria-hidden="true"></span>{archiveCopy.archive}</div>
+            <div class="mobile-hero-title" aria-hidden="true">{label}<span>.</span></div>
+            <p class="mobile-hero-description">{intro}</p>
+            <a class="mobile-hero-cta" href="#archive">{scientificCopy.research.exploreResearch} <span aria-hidden="true">↗</span></a>
+            <img class="mobile-hero-art" src={`${imageBase}/researches-approved-hero-mobile.webp`} alt="" width="1123" height="565" decoding="async" />
+          </div>
+        </div>
+        <div class="hero-footer container">
+          <div class="hero-footer-label"><span class="pulse-svg" aria-hidden="true"><svg fill="none" viewBox="0 0 60 24"><path d="M1 12h10l3-5 4 12 6-18 6 23 6-14 4 6 3-4h16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6"></path></svg></span><span>{archiveCopy.spectrum}</span></div>
+          <div class="hero-footer-right"><span><strong>{posts.length}</strong> {scientificCopy.research.articles}</span>{heroMeta && <span>{heroMeta}</span>}<span>{scientificCopy.research.byDrBulja}</span></div>
+        </div>
+      </section>
+
+      {featured && (
+        <section class="feature-section section-wrap container" id="featured" aria-labelledby="featured-heading">
+          <div class="section-line"><span class="section-label">{scientificCopy.research.editorSelection}</span><span class="line-fill"></span><a class="section-text-link" href="#archive">{scientificCopy.research.viewFullArchive} <span>↗</span></a></div>
+          <div class="featured-card">
+            <div class="featured-art">
+              <div class="featured-image-mat">{featured.featuredImage ? <FieldImage image={featured.featuredImage} alt={featured.title} /> : <span class="image-unavailable">RF / RESEARCH</span>}</div>
+              <div class="featured-image-meta">{scientificCopy.research.originalFigure} <span>·</span> {displayDate(featured) || label}</div>
+            </div>
+            <div class="featured-body">
+              <div class="feature-kicker"><span class="mini-dot"></span>{scientificCopy.research.featuredResearch} {displayDate(featured) && <span class="badge-year">{displayDate(featured)}</span>}</div>
+              <h2 id="featured-heading">{featured.title}</h2>
+              {featured.excerpt && <p>{featured.excerpt}</p>}
+              <div class="featured-bottom"><a class="btn btn-primary" href={featured.href}>{scientificCopy.research.readResearch} <span>↗</span></a><span class="feature-topic">{topic(featured)}</span></div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      <section class="archive-section scientific-filter-scope section-wrap container" id="archive" aria-labelledby="archive-heading">
+        <div class="archive-head"><div><div class="section-label">{scientificCopy.research.completeJournal}</div><h2 id="archive-heading">{scientificCopy.research.exploreResearch}<span class="orange">.</span></h2><p>{intro}</p></div><div class="total-number"><strong>{posts.length}</strong><span>{scientificCopy.research.visibleTitles}</span></div></div>
+        <div class="explorer" role="search" aria-label={scientificCopy.research.archiveSearch}><div class="filter-bar"><span class="chip active">{scientificCopy.research.allResearch}</span></div><div class="filter-utilities"><label class="search-field"><svg fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="m16 16 5 5"></path></svg><input type="search" placeholder={archiveCopy.searchArchiveTitles} aria-label={archiveCopy.filterTitlesAria} data-filter-titles /></label></div></div>
+        <div class="archive-meta"><span>{scientificCopy.research.browsingArchive}</span></div>
+        <div class="research-grid">
+          {rest.map((post) => (
+            <article class="research-card" data-title={`${post.title} ${post.excerpt ?? ""}`.toLocaleLowerCase()}>
+              <div class="card-media"><a class="card-image-wrap" href={post.href} aria-label={post.title}>{post.featuredImage ? <FieldImage image={post.featuredImage} alt={post.title} /> : <span class="image-unavailable">RF / RESEARCH</span>}</a></div>
+              <div class="card-copy"><div class="card-meta"><span class="topic">{topic(post)}</span>{post.published && <time datetime={post.published.datetime}>{post.published.label}</time>}</div><h3 class="card-title"><a href={post.href}>{post.title}</a></h3>{post.excerpt && <p class="card-desc">{post.excerpt}</p>}<a class="card-link" href={post.href}><span>{scientificCopy.research.readResearch}</span><span>↗</span></a></div>
+            </article>
+          ))}
+        </div>
+        <div class="empty-state" data-filter-empty hidden><p>{scientificCopy.research.noMatching}</p></div>
+        {(firstPageHref || nextPageHref) && <nav class="scientific-pagination pagination" aria-label={messages.taxonomy.category.pagination}>{firstPageHref && <a href={firstPageHref}>← {messages.taxonomy.firstPage}</a>}{nextPageHref && <a href={nextPageHref}>{messages.taxonomy.nextPage} →</a>}</nav>}
+      </section>
+      <section class="closing-section"><div class="closing-inner container"><div class="closing-topline"><span class="section-label">{scientificCopy.research.closingEyebrow}</span><span class="close-icon" aria-hidden="true">✳</span></div><div class="closing-content"><div><h2>{scientificCopy.research.closingLead}<br/><span>{scientificCopy.research.closingAccent}</span></h2><p>{scientificCopy.research.closingBody}</p></div><div class="closing-links">{closingHrefs && <><a href={closingHrefs.patents}>{scientificCopy.research.closingPatents}<span aria-hidden="true">↗</span></a><a href={closingHrefs.about}>{scientificCopy.research.closingAbout}<span aria-hidden="true">↗</span></a><a href={closingHrefs.contact}>{scientificCopy.research.closingContact}<span aria-hidden="true">↗</span></a></>}</div></div></div></section>
+    </>
+  )}
+
+  {page === "workshops" && (
+    <>
+      <div class="hero-wrap shell">
+        <section class="hero scientific-hero-frame" aria-labelledby="hero-title">
+          <div class="hero-copy"><div class="hero-kicker"><span class="hero-rule" aria-hidden="true"></span>{scientificCopy.workshops.archiveKnowledgeSeries}</div><h1 id="hero-title">{label}<span class="hero-period">.</span></h1><p class="hero-lede">{intro}</p><a class="hero-action" href="#studio">{scientificCopy.workshops.explore} <span aria-hidden="true">↗</span></a></div>
+          <div class="hero-visual" aria-hidden="true"><img src={`${imageBase}/workshops-hero-scene.webp`} alt="" width="1046" height="758" fetchpriority="high" /></div>
+        </section>
+      </div>
+      <section class="studio-section scientific-filter-scope" id="studio" aria-labelledby="studio-title"><div class="shell">
+        <div class="section-top"><span class="index-label"><i aria-hidden="true"></i>{scientificCopy.workshops.library}</span><span class="section-index">{String(posts.length).padStart(2,"0")} {scientificCopy.workshops.sessions}</span></div>
+        <div class="studio-head"><h2 id="studio-title">{scientificCopy.workshops.title}</h2><p>{intro}</p></div>
+        <div class="studio-layout">
+          <div class="session-panel"><div class="session-panel-top"><span>{scientificCopy.workshops.selectTopic}</span><span>01 — {String(posts.length).padStart(2,"0")}</span></div><div class="session-tabs" aria-label={scientificCopy.workshops.library}>
+            {posts.map((post, index) => <a class:list={["session-tab", index === 0 && "is-active"]} href={post.href} data-title={`${post.title} ${post.excerpt ?? ""}`.toLocaleLowerCase()}><span class="session-num">{String(index+1).padStart(2,"0")}</span><span class="session-tab-body"><strong>{post.title}</strong><small>{topic(post)}</small></span><span class="tab-arrow">↗</span></a>)}
+          </div></div>
+          {featured && <article class="stage scientific-session-preview" id="session-view"><div class="stage-top"><span>{scientificCopy.workshops.featured} <span class="stage-slash">/</span> {topic(featured)}</span><span>{displayDate(featured)}</span></div><div class="stage-content"><h3>{featured.title}</h3>{featured.excerpt && <p>{featured.excerpt}</p>}</div><figure class="stage-figure">{featured.featuredImage ? <FieldImage image={featured.featuredImage} alt={featured.title} /> : <span class="image-unavailable">RF / WORKSHOP</span>}</figure><div class="figure-meta"><span>{topic(featured)}</span><span>{displayDate(featured)}</span></div><div class="stage-actions"><a class="solid-link" href={featured.href}>{scientificCopy.workshops.open} <span>↗</span></a><span class="stage-author">Dr. Senad Bulja</span></div></article>}
+        </div>
+      </div></section>
+      <section class="practice shell" id="engineering-in-practice"><div class="section-top"><span class="index-label"><i></i>{scientificCopy.workshops.engineeringPractice}</span></div><div class="practice-head"><div><h2>{scientificCopy.workshops.practiceTitle}</h2><p class="practice-description">{intro}</p></div></div><div class="process-grid">{posts.slice(0,3).map((post,index)=><figure class="process-step"><div class="process-title"><span>{String(index+1).padStart(2,"0")}</span><strong>{post.title}</strong></div><a class="process-image" href={post.href}>{post.featuredImage ? <FieldImage image={post.featuredImage} alt={post.title} /> : <span class="image-unavailable">RF / WORKSHOP</span>}</a>{post.excerpt && <figcaption>{post.excerpt}</figcaption>}</figure>)}</div></section>
+    </>
+  )}
+
+  {page === "patents" && (
+    <>
+      <div class="hero-wrap shell">
+        <section class="hero-reference scientific-hero-frame" aria-label={title}>
+          <div class="patents-hero-visual"><picture><source media="(max-width: 680px)" srcset={`${imageBase}/patents-hero-reference-mobile.webp`} /><img src={`${imageBase}/patents-hero-reference.webp`} alt="" width="1672" height="557" fetchpriority="high" /></picture><a class="hero-hotspot hotspot-archive" href="#registry" aria-label={scientificCopy.patents.browseArchive}></a></div>
+          <div class="patents-hero-mobile-copy scientific-hero-localized-copy"><p class="hero-kicker"><span class="dash"></span>{scientificCopy.patents.archive}</p><h1>{label}<span>.</span></h1><p>{intro}</p><a class="hero-action" href="#registry">{scientificCopy.patents.explore} <span>↗</span></a></div>
+        </section>
+      </div>
+      <div class="hero-foot shell"><span class="accent-line"></span><span>{archiveCopy.spectrum}</span><span class="foot-right">{posts.length} {scientificCopy.patents.records}{heroMeta && <><i>·</i>{heroMeta}</>}</span></div>
+      <section class="registry shell scientific-filter-scope" id="registry" aria-labelledby="registry-heading">
+        <div class="registry-heading"><div><p class="section-eyebrow">{scientificCopy.patents.patentArchive}</p><h2 id="registry-heading">{scientificCopy.patents.registryTitle}</h2></div><p class="registry-intro">{intro}</p></div>
+        <div class="registry-toolbar"><label class="search-field"><svg aria-hidden="true" fill="none" height="19" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24" width="19"><circle cx="11" cy="11" r="7"></circle><path d="m16 16 5 5"></path></svg><input type="search" placeholder={scientificCopy.patents.searchTitles} aria-label={archiveCopy.filterTitlesAria} data-filter-titles /></label></div>
+        <div class="registry-layout"><aside class="timeline-rail"><div class="rail-inner"><span class="rail-kicker">{scientificCopy.patents.archive}</span><span class="year-button active">{scientificCopy.patents.allRecords} <span>{posts.length}</span></span></div></aside><div class="registry-records"><div class="result-summary"><span>{posts.length} {scientificCopy.patents.records}</span><span>{scientificCopy.patents.openDetails}</span></div><div id="all-groups"><section class="year-group"><div class="year-heading"><h3>{label}</h3><span>{String(posts.length).padStart(2,"0")} {scientificCopy.patents.dossiers}</span><span class="year-line"></span></div>
+          {posts.map((post,index)=><details class="patent-entry" data-title={`${post.title} ${post.excerpt ?? ""}`.toLocaleLowerCase()} open={index===0}><summary class="patent-summary"><span class="row-index">{String(index+1).padStart(2,"0")}</span><span class="row-main"><span class="row-title">{post.title}</span><span class="row-info">{topic(post)}{displayDate(post) && <> <span class="mid-dot">·</span> {displayDate(post)}</>}</span></span><span class="row-number">{scientificCopy.patents.patentRecord}</span><span class="row-toggle" aria-hidden="true"></span></summary><div class="dossier"><div class="dossier-info"><span class="dossier-eyebrow">{scientificCopy.patents.dossier}</span>{post.excerpt && <p class="dossier-abstract">{post.excerpt}</p>}<div class="source-links"><a class="source-link" href={post.href}>{scientificCopy.patents.readRecord} <span>↗</span></a></div></div>{post.featuredImage && <figure class="dossier-figure"><div class="figure-mat"><a class="figure-button" href={post.href}><FieldImage image={post.featuredImage} alt={post.title} /></a></div><figcaption>{scientificCopy.patents.figureCaption}</figcaption></figure>}</div></details>)}
+        </section></div></div></div>
+        <p class="empty-state" data-filter-empty hidden>{scientificCopy.patents.noMatching}</p>
+      </section>
+    </>
+  )}
+
+  {page === "tutorials" && (
+    <>
+      <div class="hero-shell shell">
+        <section class="hero scientific-hero-frame" aria-labelledby="page-title">
+          <h1 class="visually-hidden sr-only" id="page-title">{title}</h1>
+          <picture class="hero-picture"><source media="(max-width: 700px)" srcset={`${imageBase}/tutorials-hero-mobile.webp`} /><img src={`${imageBase}/tutorials-hero-approved.webp`} alt="" width="1717" height="572" fetchpriority="high" /></picture>
+          <a class="hero-hit" href="#guides" aria-label={scientificCopy.tutorials.explore}></a>
+          <div class="hero-mobile-copy scientific-hero-localized-copy"><span class="hero-label">{scientificCopy.tutorials.knowledgeSeries}</span><h2>{label}<span>.</span></h2><p>{intro}</p><a href="#guides">{scientificCopy.tutorials.explore} <span>↗</span></a></div>
+        </section>
+      </div>
+      <section class="library shell scientific-filter-scope" id="guides" aria-labelledby="guides-title">
+        <div class="library-head"><div class="library-lead"><p class="eyebrow"><span class="eyebrow-line" aria-hidden="true"></span>{scientificCopy.tutorials.library}</p><h2 id="guides-title">{scientificCopy.tutorials.title}<span>.</span></h2></div><p class="library-summary">{intro}</p></div>
+        <nav class="chapter-nav" aria-label={scientificCopy.tutorials.library}>{posts.slice(0,6).map((post,index)=><a class="chapter-nav-item" href={`#guide-${index+1}`}><span>{String(index+1).padStart(2,"0")}</span><strong>{post.title}</strong><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"></path></svg></a>)}</nav>
+        <div class="guide-rows">{posts.map((post,index)=><article class:list={["guide-row", index % 2 === 1 && "mirrored"]} id={`guide-${index+1}`} data-title={`${post.title} ${post.excerpt ?? ""}`.toLocaleLowerCase()}><div class="guide-text"><div class="guide-topline"><span class="guide-index">{String(index+1).padStart(2,"0")} / {scientificCopy.tutorials.library}</span>{post.published && <time class="guide-date" datetime={post.published.datetime}>{post.published.label}</time>}</div><p class="guide-topic">{topic(post)}</p><h3><a href={post.href}>{post.title}</a></h3>{post.excerpt && <p class="guide-description">{post.excerpt}</p>}<a class="text-link" href={post.href}>{scientificCopy.tutorials.read} <span>↗</span></a></div><figure class="guide-figure"><div class="figure-stage"><a class="figure-zoom" href={post.href} aria-label={post.title}>{post.featuredImage ? <FieldImage image={post.featuredImage} alt={post.title} /> : <span class="source-fallback">RF / TUTORIAL</span>}<span class="zoom-glyph" aria-hidden="true">↗</span></a></div><figcaption><span>{scientificCopy.tutorials.library}</span><span class="caption-dot">·</span>{topic(post)}</figcaption></figure></article>)}</div>
+        <p data-filter-empty hidden>{scientificCopy.tutorials.noMatching}</p>
+      </section>
+    </>
+  )}
+
+  {page === "solutions" && (
+    <>
+      <div class="hero-shell shell">
+        <section class="solutions-hero scientific-hero-frame" aria-labelledby="hero-title">
+          <h1 class="sr-only" id="hero-title">{title}</h1>
+          <picture class="hero-visual"><source media="(max-width: 850px)" srcset={`${imageBase}/solutions-hero-device-mobile.webp`} /><img src={`${imageBase}/solutions-hero-approved.webp`} alt="" width="1728" height="576" fetchpriority="high" /></picture>
+          <a class="hero-hotspot hero-browse" href="#solutions" aria-label={scientificCopy.solutions.explore}></a>
+          <div class="hero-mobile-content scientific-hero-localized-copy"><span class="hero-eyebrow">{scientificCopy.solutions.appliedEngineering}</span><h2>{label}<span>.</span></h2><p>{intro}</p><a href="#solutions">{scientificCopy.solutions.explore} <span>↓</span></a></div>
+        </section>
+      </div>
+      <section class="archive shell scientific-filter-scope" id="solutions" aria-labelledby="solutions-title"><div class="archive-intro"><p class="section-eyebrow"><span class="eyebrow-stroke"></span>{scientificCopy.solutions.archive}</p><h2 id="solutions-title">{scientificCopy.solutions.title}<span>.</span></h2><p>{intro}</p></div><div class="archive-rows">
+        {posts.map((post,index)=><article class="solution-row" data-title={`${post.title} ${post.excerpt ?? ""}`.toLocaleLowerCase()}><span class="entry-number">{String(index+1).padStart(2,"0")}</span><div class="entry-copy"><h3><a href={post.href}>{post.title}</a></h3>{post.excerpt && <p>{post.excerpt}</p>}<a class="entry-link" href={post.href}>{scientificCopy.solutions.read} <span>↗</span></a></div><a class="entry-figure" href={post.href} aria-label={post.title}>{post.featuredImage ? <FieldImage image={post.featuredImage} alt={post.title} /> : <span class="figure-fallback"><span>RF / SOLUTION</span><span>↗</span></span>}</a></article>)}
+      </div><p data-filter-empty hidden>{scientificCopy.solutions.noMatching}</p></section>
+    </>
+  )}
+
+  {page !== "researches" && (firstPageHref || nextPageHref) && <nav class="scientific-pagination shell" aria-label={messages.taxonomy.category.pagination}>{firstPageHref && <a href={firstPageHref}>← {messages.taxonomy.firstPage}</a>}{nextPageHref && <a href={nextPageHref}>{messages.taxonomy.nextPage} →</a>}</nav>}
+</div>

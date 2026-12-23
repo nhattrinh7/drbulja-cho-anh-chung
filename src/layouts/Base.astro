@@ -1,0 +1,452 @@
+---
+import {
+	getEmDashEntry,
+	getMenus,
+	getMenuWithCacheHint,
+	getTranslations,
+	getWidgetAreaWithCacheHint,
+} from "emdash";
+import { env } from "cloudflare:workers";
+import { EmDashBodyEnd, EmDashBodyStart, EmDashHead } from "emdash/ui";
+import { createPublicPageContext } from "emdash/page";
+import type { LocaleLinkData, NavigationItemData } from "@components/navigation";
+import { loadSiteIdentity } from "@queries/site-identity";
+import { loadMappedTermVariants } from "@queries/term";
+import {
+	DEFAULT_SITE_LOCALE,
+	getTextDirection,
+	resolveSiteLocale,
+	SITE_LOCALES,
+} from "@site/config/locale";
+import {
+	contentTranslationLocaleLinks,
+	homeTranslationLocaleLinks,
+	structuralLocaleLinks,
+} from "@site/config/locale-navigation";
+import { getSiteMessages } from "@site/config/messages";
+import { preparePrimaryNavigation } from "@site/config/primary-navigation";
+import {
+	categoryIdentitySlugFromHref,
+	collectionIndexHref,
+	homeHref,
+	localizePublicHref,
+	termHref,
+} from "@site/config/url-policy";
+import ScientificHeader from "@site/shell/ScientificHeader.astro";
+import ChatbotWidget from "@site/shell/ChatbotWidget.astro";
+import ContactSection from "@site/shell/ContactSection.astro";
+import "../styles/tokens.css";
+import "../styles/theme.css";
+import "../styles/demo-fidelity.css";
+
+type ScientificPage = "homepage" | "researches" | "workshops" | "patents" | "products" | "tutorials" | "solutions" | "services" | "about";
+
+interface Props {
+	title: string;
+	pageTitle?: string | null;
+	description?: string | null;
+	image?: string | null;
+	canonical?: string | null;
+	robots?: string | null;
+	type?: "website" | "article";
+	publishedTime?: string | null;
+	modifiedTime?: string | null;
+	author?: string | null;
+	content?: { collection: string; id: string; slug?: string | null; home?: boolean };
+	localeLinksOverride?: LocaleLinkData[];
+	scientificPage?: ScientificPage | null;
+	legacyDetailStyle?: boolean;
+}
+
+interface MenuItemLike {
+	label: string;
+	url: string;
+	target?: string | null;
+	children?: readonly MenuItemLike[] | null;
+}
+
+const {
+	title,
+	pageTitle,
+	description,
+	image,
+	canonical,
+	robots,
+	type = "website",
+	publishedTime,
+	modifiedTime,
+	author,
+	content,
+	localeLinksOverride,
+	scientificPage = null,
+	legacyDetailStyle = false,
+} = Astro.props;
+
+const locale = resolveSiteLocale(Astro.currentLocale);
+const messages = getSiteMessages(locale);
+
+const PRIMARY_CATEGORY_IDENTITIES = [
+	"researches",
+	"workshops",
+	"patents",
+	"tutorials",
+	"solutions",
+] as const;
+
+const categoryNavigationPromise = locale === DEFAULT_SITE_LOCALE
+	? Promise.resolve({ items: [], cacheHints: [], error: undefined as Error | undefined })
+	: loadMappedTermVariants(
+		"category",
+		PRIMARY_CATEGORY_IDENTITIES,
+		DEFAULT_SITE_LOCALE,
+		locale,
+	);
+
+const [
+	identityResult,
+	primaryMenuResult,
+	footerWidgetAreaResult,
+	menuSummaries,
+	categoryNavigationResult,
+] = await Promise.all([
+	loadSiteIdentity(),
+	getMenuWithCacheHint("primary", { locale }),
+	getWidgetAreaWithCacheHint("footer"),
+	getMenus({ locale }),
+	categoryNavigationPromise,
+]);
+
+if (Astro.cache?.enabled) {
+	Astro.cache.set(identityResult.cacheHint);
+	Astro.cache.set(primaryMenuResult.cacheHint);
+	Astro.cache.set(footerWidgetAreaResult.cacheHint);
+	for (const hint of categoryNavigationResult.cacheHints) Astro.cache.set(hint);
+}
+
+const identity = identityResult.identity;
+const { siteTitle } = identity;
+const fullTitle = title.trim() === siteTitle.trim() ? siteTitle : `${title} — ${siteTitle}`;
+
+const pageCtx = createPublicPageContext({
+	Astro,
+	kind: content ? "content" : "custom",
+	pageType: type,
+	title: fullTitle,
+	pageTitle: pageTitle ?? title,
+	description,
+	canonical,
+	image,
+	content,
+	seo: { ogImage: image, robots },
+	articleMeta: { publishedTime, modifiedTime, author },
+	siteName: siteTitle,
+});
+
+function hasExactMenu(name: string): boolean {
+	return menuSummaries.some(
+		(menu) => menu.name === name && menu.locale === locale,
+	);
+}
+
+const categoryHrefByIdentity = new Map(
+	categoryNavigationResult.items.map(({ source, target }) => [
+		source.slug,
+		termHref("category", target, locale),
+	]),
+);
+
+if (categoryNavigationResult.error) {
+	console.error(
+		`[shell-category-navigation:${locale}] Failed to resolve translated category URLs:`,
+		categoryNavigationResult.error,
+	);
+}
+
+function localizeMenuHref(href: string): string {
+	const identitySlug = categoryIdentitySlugFromHref(href);
+	const translatedHref = identitySlug
+		? categoryHrefByIdentity.get(identitySlug)
+		: undefined;
+
+	if (translatedHref) {
+		const suffix = href.match(/([?#].*)$/)?.[1] ?? "";
+		return `${translatedHref}${suffix}`;
+	}
+
+	return localizePublicHref(href, locale);
+}
+
+function localizeMenuItems(
+	items: readonly MenuItemLike[] | null | undefined,
+): NavigationItemData[] {
+	return (items ?? []).map((item) => ({
+		label: item.label,
+		url: localizeMenuHref(item.url),
+		target: item.target,
+		children: item.children?.length
+			? localizeMenuItems(item.children)
+			: undefined,
+	}));
+}
+
+/**
+ * EmDash menu lookup intentionally supports locale fallback. Public IntelCloud
+ * shell navigation is stricter: a locale only renders its own menu row.
+ */
+const primaryMenu = hasExactMenu("primary")
+	? primaryMenuResult.data
+	: null;
+// Resolve the CMS Home Page identity independently of the page being viewed.
+// Menu references may emit the translated entry slug rather than the locale
+// root. The navigation policy below canonicalizes only the Home destination.
+let homeTranslationSlug: string | undefined;
+if (locale !== DEFAULT_SITE_LOCALE && primaryMenu?.items?.length) {
+  const sourceHome = await getEmDashEntry("pages", "home", { locale: DEFAULT_SITE_LOCALE });
+  if (Astro.cache?.enabled) Astro.cache.set(sourceHome.cacheHint);
+  if (sourceHome.error) {
+    console.error(`[shell-home:${locale}] Failed to load homepage identity:`, sourceHome.error);
+  } else if (sourceHome.entry && !sourceHome.fallbackLocale) {
+    const homeTranslations = await getTranslations("pages", sourceHome.entry.data.id);
+    if (homeTranslations.error) {
+      console.error(`[shell-home:${locale}] Failed to resolve homepage translation:`, homeTranslations.error);
+    } else {
+      homeTranslationSlug = homeTranslations.translations.find(
+        (translation) => translation.locale === locale && translation.status === "published" && translation.slug,
+      )?.slug ?? undefined;
+    }
+  }
+}
+const primaryNavigation = preparePrimaryNavigation(localizeMenuItems(primaryMenu?.items), locale, homeTranslationSlug);
+const primaryItems = primaryNavigation.items;
+
+let localeLinks = localeLinksOverride ?? structuralLocaleLinks(
+	Astro.url,
+	locale,
+	messages.shell.localeNames,
+);
+
+if (!localeLinksOverride && content && SITE_LOCALES.length > 1) {
+	const translationResult = await getTranslations(content.collection, content.id);
+
+	if (translationResult.error) {
+		console.error(
+			`[translations:${content.collection}:${content.id}] Failed to load translations:`,
+			translationResult.error,
+		);
+		localeLinks = [];
+	} else {
+		localeLinks = content.home
+			? homeTranslationLocaleLinks(
+				translationResult.translations,
+				locale,
+				messages.shell.localeNames,
+			)
+			: contentTranslationLocaleLinks(
+				content.collection,
+				translationResult.translations,
+				locale,
+				messages.shell.localeNames,
+			);
+	}
+}
+
+const alternateLinks = localeLinks.map((link) => ({
+	...link,
+	absoluteHref: new URL(link.href, Astro.url.origin).toString(),
+}));
+const xDefaultAlternate = alternateLinks.find(
+	(link) => link.locale === DEFAULT_SITE_LOCALE,
+);
+
+const currentPath = Astro.originPathname;
+const contactHref = localizePublicHref("/contact", locale);
+const searchHref = localizePublicHref("/search", locale);
+const searchApiHref = localizePublicHref("/search.json", locale);
+const servicesHref = collectionIndexHref("services", locale);
+const turnstileSiteKey = env.TURNSTILE_SITE_KEY;
+
+function findEmail(value: unknown): string | null {
+	if (typeof value === "string") {
+		return value.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0] ?? null;
+	}
+	if (Array.isArray(value)) {
+		for (const item of value) {
+			const email = findEmail(item);
+			if (email) return email;
+		}
+		return null;
+	}
+	if (value && typeof value === "object") {
+		for (const item of Object.values(value as Record<string, unknown>)) {
+			const email = findEmail(item);
+			if (email) return email;
+		}
+	}
+	return null;
+}
+
+// The footer content widget is the CMS owner for Dr Bulja's public email.
+const contactEmail = findEmail(footerWidgetAreaResult.data?.widgets) ?? "contact@drbulja.com";
+---
+
+<!doctype html>
+<html lang={locale} dir={getTextDirection(locale)} class="public-site-root">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<title>{fullTitle}</title>
+		<EmDashHead page={pageCtx} />
+		{alternateLinks.map((link) => (
+			<link rel="alternate" hreflang={link.locale} href={link.absoluteHref} />
+		))}
+		{xDefaultAlternate && (
+			<link rel="alternate" hreflang="x-default" href={xDefaultAlternate.absoluteHref} />
+		)}
+		{legacyDetailStyle && (
+			<>
+				<link rel="preconnect" href="https://fonts.googleapis.com" />
+				<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
+				<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet" />
+			</>
+		)}
+		{scientificPage && (
+			<>
+				<link rel="preconnect" href="https://fonts.googleapis.com" />
+				<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
+				<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+				<link rel="stylesheet" href={`/scientific-redesign/pages/${scientificPage}/site.css`} />
+				<link rel="stylesheet" href="/scientific-redesign/site.css" />
+				<link rel="stylesheet" href="/scientific-redesign/bridge.css" />
+			</>
+		)}
+		<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.18.4/katex.min.css" />
+		<script is:inline>
+			window.__renderDrBuljaMath = () => {
+				if (!window.katex) return;
+				document.querySelectorAll("[data-katex-source]").forEach((node) => {
+					if (!(node instanceof HTMLElement) || node.dataset.katexRendered === "true") return;
+					const source = node.dataset.katexSource || "";
+					window.katex.render(source, node, { displayMode: node.dataset.katexDisplay === "true", throwOnError: false, strict: "warn" });
+					node.dataset.katexRendered = "true";
+				});
+			};
+		</script>
+		<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.18.4/katex.min.js" onload="window.__renderDrBuljaMath?.()"></script>
+		<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.18.4/contrib/copy-tex.min.js"></script>
+		<script defer src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"></script>
+	</head>
+	<body class:list={["v5-art-direction", scientificPage && "scientific-redesign", scientificPage === "about" && "about-page"]} data-page={scientificPage ?? undefined}>
+		<a class="skip-link" href="#main">{messages.shell.skip}</a>
+		<EmDashBodyStart page={pageCtx} />
+
+		<ScientificHeader
+			{locale}
+			identity={identity}
+			items={primaryItems}
+			menuAvailable={primaryMenu !== null}
+			menuSupplementedCount={primaryNavigation.supplementedCount}
+			menuCmsCount={primaryNavigation.cmsCount}
+			{currentPath}
+			homeHref={homeHref(locale)}
+			{contactHref}
+			{searchHref}
+			labels={{
+				home: messages.shell.home,
+				openMenu: messages.shell.openMenu,
+				primaryNavigation: messages.shell.primary,
+				searchPlaceholder: messages.shell.searchPlaceholder,
+				languageNavigation: messages.shell.language,
+			}}
+			{searchApiHref}
+			{localeLinks}
+		/>
+
+		<main id="main">
+			<slot />
+		</main>
+
+		<ContactSection
+				{locale}
+				servicesHref={servicesHref}
+				email={contactEmail}
+				turnstileSiteKey={turnstileSiteKey}
+				variant={
+					Astro.originPathname.replace(/\/$/, "") ===
+						contactHref.replace(/\/$/, "")
+							? "contact"
+							: "default"
+				}
+		/>
+
+		<ChatbotWidget locale={locale} apiHref="/api/chat" turnstileSiteKey={turnstileSiteKey} />
+
+		<script>
+			// Demo-equivalent local title filtering, scoped to the currently loaded CMS page.
+			document.querySelectorAll<HTMLInputElement>("[data-filter-titles]").forEach((input) => {
+				const section = input.closest(".scientific-filter-scope, .archive-body, .service-section");
+				if (!section) return;
+				const entries = Array.from(section.querySelectorAll<HTMLElement>("[data-title]"));
+				const noResults = section.querySelector<HTMLElement>("[data-filter-empty]");
+				const filter = () => {
+					const query = input.value.trim().toLocaleLowerCase();
+					let visible = 0;
+					for (const item of entries) {
+						const matches = (item.dataset.title || "").includes(query);
+						item.hidden = !matches;
+						if (matches) visible += 1;
+					}
+					if (noResults) noResults.hidden = visible > 0 || entries.length === 0;
+				};
+				input.addEventListener("input", filter);
+			});
+		</script>
+
+		<EmDashBodyEnd page={pageCtx} />
+	</body>
+</html>
+
+<style is:global>
+	.public-site-root *,
+	.public-site-root *::before,
+	.public-site-root *::after {
+		box-sizing: border-box;
+	}
+
+	.public-site-root {
+		background: var(--color-bg);
+		color: var(--color-text);
+		font-family: var(--font-body);
+		color-scheme: light;
+	}
+
+	.public-site-root body {
+		min-height: 100vh;
+		margin: 0;
+		background: var(--color-bg);
+	}
+
+	.public-site-root main { min-height: 50vh; }
+
+	.public-site-root body.scientific-redesign {
+		background: var(--bg, #090c0e);
+		color: var(--text, #f3f2ee);
+		font-family: Inter, Arial, sans-serif;
+		color-scheme: dark;
+	}
+
+	.public-site-root body.scientific-redesign main { min-height: 0; }
+
+	/* Never upscale Portable Text media globally. Dedicated crop frames own their own image sizing. */
+	.public-site-root .prose figure img {
+		display: block;
+		width: auto;
+		max-width: 100%;
+		height: auto;
+	}
+
+	.public-site-root .katex-display {
+		overflow-x: auto;
+		overflow-y: hidden;
+		padding-block: .2rem;
+	}
+</style>

@@ -1,0 +1,147 @@
+---
+import PortableSpan from "./PortableSpan.astro";
+
+interface MarkDef {
+  _key?: string;
+  _type?: string;
+  href?: string;
+  url?: string;
+  [key: string]: unknown;
+}
+
+interface InlineSpan {
+  text?: string | null;
+  marks?: readonly string[] | null;
+  [key: string]: unknown;
+}
+
+interface Props {
+  children?: readonly InlineSpan[] | null;
+  markDefs?: readonly MarkDef[] | null;
+  allowMath?: boolean;
+}
+
+type TextFragment = {
+  text: string;
+  marks: readonly string[];
+};
+
+type InlineToken =
+  | { type: "text"; fragments: TextFragment[] }
+  | { type: "math"; source: string };
+
+const { children: rawChildren, markDefs: rawMarkDefs, allowMath = true } = Astro.props;
+const children = rawChildren ?? [];
+const markDefs = rawMarkDefs ?? [];
+
+const positioned = children.map((span) => {
+  const text = String(span?.text ?? "");
+  return {
+    text,
+    marks: span?.marks ?? [],
+    start: 0,
+    end: 0,
+  };
+});
+
+let position = 0;
+for (const span of positioned) {
+  span.start = position;
+  position += span.text.length;
+  span.end = position;
+}
+
+const sourceText = positioned.map((span) => span.text).join("");
+
+function textFragments(start: number, end: number): TextFragment[] {
+  if (end <= start) return [];
+  const fragments: TextFragment[] = [];
+  for (const span of positioned) {
+    const from = Math.max(start, span.start);
+    const to = Math.min(end, span.end);
+    if (to <= from) continue;
+    fragments.push({
+      text: span.text.slice(from - span.start, to - span.start),
+      marks: span.marks,
+    });
+  }
+  return fragments;
+}
+
+function findMathEnd(value: string, openIndex: number): number | null {
+  // Portable Text can split one inline expression across several spans. In a
+  // few imported records, each split span retained its own delimiters, yielding
+  // an outer `\\(...\\)` with nested `\\(...\\)` inside it. Treat those as
+  // one mathematical range and close only after the outer delimiter balances.
+  let depth = 1;
+  let cursor = openIndex + 2;
+  while (cursor < value.length) {
+    const nextOpen = value.indexOf("\\(", cursor);
+    const nextClose = value.indexOf("\\)", cursor);
+    if (nextClose === -1) return null;
+    if (nextOpen !== -1 && nextOpen < nextClose) {
+      depth += 1;
+      cursor = nextOpen + 2;
+      continue;
+    }
+    depth -= 1;
+    if (depth === 0) return nextClose;
+    cursor = nextClose + 2;
+  }
+  return null;
+}
+
+function normalizeMathSource(value: string): string {
+  // Nested inline delimiters are not valid KaTeX source. They only occur in
+  // imported Portable Text where one expression was split into several spans.
+  return value.replaceAll("\\(", "").replaceAll("\\)", "");
+}
+
+function tokenizeInline(): InlineToken[] {
+  if (!allowMath || !sourceText.includes("\\(")) {
+    return [{ type: "text", fragments: textFragments(0, sourceText.length) }];
+  }
+
+  const tokens: InlineToken[] = [];
+  let cursor = 0;
+  while (cursor < sourceText.length) {
+    const openIndex = sourceText.indexOf("\\(", cursor);
+    if (openIndex === -1) {
+      const fragments = textFragments(cursor, sourceText.length);
+      if (fragments.length) tokens.push({ type: "text", fragments });
+      break;
+    }
+
+    if (openIndex > cursor) {
+      tokens.push({ type: "text", fragments: textFragments(cursor, openIndex) });
+    }
+
+    const closeIndex = findMathEnd(sourceText, openIndex);
+    if (closeIndex === null) {
+      // Do not guess at malformed/unclosed input. Leave it as normal text.
+      tokens.push({ type: "text", fragments: textFragments(openIndex, sourceText.length) });
+      break;
+    }
+
+    const rawMath = sourceText.slice(openIndex + 2, closeIndex);
+    tokens.push({ type: "math", source: normalizeMathSource(rawMath) });
+    cursor = closeIndex + 2;
+  }
+
+  return tokens;
+}
+
+const tokens = tokenizeInline();
+---
+
+{
+  tokens.map((token) =>
+    token.type === "math" ? (
+      <span class="math-inline" data-katex-source={token.source} data-katex-display="false">{`\\(${token.source}\\)`}</span>
+    ) : (
+      token.fragments.map((fragment) => (
+        <PortableSpan text={fragment.text} marks={fragment.marks} {markDefs} />
+      ))
+    ),
+  )
+}

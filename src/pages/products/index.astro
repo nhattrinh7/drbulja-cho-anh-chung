@@ -1,0 +1,93 @@
+---
+import { getSection, getTaxonomyTermsWithCacheHint } from "emdash";
+import Base from "@layouts/Base.astro";
+import { toProductCardProps } from "@components/product";
+import { loadListing } from "@queries/listing";
+import ScientificProductArchive from "@site/compositions/ScientificProductArchive.astro";
+import { archiveCopyFromSection } from "@site/config/archive-copy";
+import { DEFAULT_SITE_LOCALE, resolveSiteLocale } from "@site/config/locale";
+import { getSiteMessages } from "@site/config/messages";
+import {
+	collectionIndexHref,
+	entryHref,
+	publicHrefPathname, isCanonicalPublicPath,
+	termHref,
+	toTermLinks,
+} from "@site/config/url-policy";
+
+const locale = resolveSiteLocale(Astro.currentLocale);
+const messages = getSiteMessages(locale);
+const cursor = Astro.url.searchParams.get("cursor") || undefined;
+const productsHref = collectionIndexHref("products", locale);
+const canonicalPathname = publicHrefPathname(productsHref);
+if (!isCanonicalPublicPath(Astro.originPathname, canonicalPathname)) {
+  return Astro.redirect(`${productsHref}${Astro.url.search}`, 308);
+}
+const canonical = new URL(productsHref, Astro.url.origin).toString();
+
+const [listing, typeResult, archiveSection] = await Promise.all([
+	loadListing("products", {
+		locale,
+		orderBy: { created_at: "asc" },
+		limit: 20,
+		cursor,
+		includeTerms: ["type", "tag"],
+	}),
+	getTaxonomyTermsWithCacheHint("type", {
+		includeCounts: false,
+		locale,
+	}),
+	getSection("archive-products"),
+]);
+
+if (listing.error) {
+	console.error(`[products:${locale}] Failed to load listing:`, listing.error);
+	return new Response("Unable to load products", { status: 500 });
+}
+
+if (Astro.cache?.enabled) {
+	Astro.cache.set(listing.cacheHint);
+	Astro.cache.set(typeResult.cacheHint);
+}
+
+const productCards = listing.entries.map((product) =>
+	toProductCardProps(product, {
+		href: entryHref("products", product, locale),
+		types: toTermLinks(
+			"type",
+			listing.getTerms("type", product.data.id),
+			locale,
+		),
+		tags: toTermLinks(
+			"tag",
+			listing.getTerms("tag", product.data.id),
+			locale,
+		),
+	}),
+);
+
+const typeLinks = typeResult.data.map((type) => ({
+	label: type.label,
+	href: termHref("type", type, locale),
+}));
+
+const archiveCopy = locale === DEFAULT_SITE_LOCALE ? archiveCopyFromSection(archiveSection?.content) : {};
+const firstPageHref = cursor ? productsHref : undefined;
+const nextPageHref = listing.nextCursor
+	? `${productsHref}?cursor=${encodeURIComponent(listing.nextCursor)}`
+	: undefined;
+---
+
+<Base scientificPage="products" title={messages.products.title} description={messages.products.description} {canonical}>
+	<ScientificProductArchive
+		{locale}
+		products={productCards}
+		types={typeLinks}
+		allHref={productsHref}
+		{firstPageHref}
+		{nextPageHref}
+		heroTitle={archiveCopy.title}
+		heroIntro={archiveCopy.intro}
+		heroMeta={archiveCopy.meta}
+	/>
+</Base>

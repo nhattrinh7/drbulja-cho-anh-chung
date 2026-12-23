@@ -1,0 +1,1208 @@
+---
+import type { SiteLocale } from "@site/config/locale";
+import { getPresentationCopy } from "@site/config/presentation-copy";
+
+interface Props {
+	locale: SiteLocale;
+	apiHref?: string;
+	turnstileSiteKey: string;
+}
+
+const { locale, apiHref = "/api/chat", turnstileSiteKey } = Astro.props;
+const copy = getPresentationCopy(locale).chat;
+---
+
+<div
+	class="dr-chat"
+	data-dr-chat
+	data-api-href={apiHref}
+	data-locale={locale}
+	data-unavailable={copy.unavailable}
+	data-sources={copy.sources}
+	data-request-failed={copy.requestFailed}
+	data-turnstile-site-key={turnstileSiteKey}
+	data-verifying={copy.verifying}
+	data-verification-failed={copy.verificationFailed}
+>
+	<button
+		class="dr-chat__launcher"
+		type="button"
+		aria-expanded="false"
+		aria-controls="dr-chat-panel"
+		data-chat-launcher
+	>
+		<span aria-hidden="true" class="dr-chat__spark">✦</span>
+		<span>{copy.launcher}</span>
+	</button>
+
+	<section
+		class="dr-chat__panel"
+		id="dr-chat-panel"
+		role="dialog"
+		aria-modal="false"
+		aria-labelledby="dr-chat-title"
+		hidden
+		data-chat-panel
+	>
+		<header class="dr-chat__header">
+			<div>
+				<p class="dr-chat__eyebrow">{copy.eyebrow}</p>
+				<h2 id="dr-chat-title">{copy.title}</h2>
+				<p>{copy.summary}</p>
+			</div>
+			<div class="dr-chat__header-actions">
+				<button class="dr-chat__new" type="button" aria-label={copy.newChat} data-chat-new>{copy.newChat}</button>
+				<button class="dr-chat__close" type="button" aria-label={copy.close} data-chat-close>×</button>
+			</div>
+		</header>
+
+		<div class="dr-chat__messages" aria-live="polite" aria-relevant="additions" data-chat-messages>
+			<article class="dr-chat__message dr-chat__message--assistant">
+				<p>{copy.greeting}</p>
+			</article>
+		</div>
+
+		<div class="dr-chat__prompts" data-chat-prompts>
+			<button type="button" data-chat-prompt={copy.servicesQuestion}>{copy.servicesLabel}</button>
+			<button type="button" data-chat-prompt={copy.researchQuestion}>{copy.researchLabel}</button>
+			<button type="button" data-chat-prompt={copy.contactQuestion}>{copy.contactLabel}</button>
+		</div>
+
+		<form class="dr-chat__form" data-chat-form>
+			<div class="dr-chat__turnstile" data-chat-turnstile></div>
+			<p class="dr-chat__verification-status" data-chat-verification-status aria-live="polite"></p>
+			<label class="sr-only" for="dr-chat-question">{copy.fieldLabel}</label>
+			<textarea
+				id="dr-chat-question"
+				name="question"
+				rows="1"
+				maxlength="800"
+				placeholder={copy.placeholder}
+				required
+				data-chat-input
+			></textarea>
+			<button type="submit" aria-label={copy.send} data-chat-submit>→</button>
+		</form>
+	</section>
+</div>
+
+<script>
+	import { tokenizeChatDisplayMath, tokenizeChatInlineMath } from "./chat-answer-math";
+
+	function setupDrBuljaChat(root: HTMLElement) {
+		if (root.dataset.chatReady === "true") return;
+		root.dataset.chatReady = "true";
+
+		const launcher = root.querySelector<HTMLButtonElement>("[data-chat-launcher]");
+		const panel = root.querySelector<HTMLElement>("[data-chat-panel]");
+		const close = root.querySelector<HTMLButtonElement>("[data-chat-close]");
+		const newChat = root.querySelector<HTMLButtonElement>("[data-chat-new]");
+		const form = root.querySelector<HTMLFormElement>("[data-chat-form]");
+		const input = root.querySelector<HTMLTextAreaElement>("[data-chat-input]");
+		const submit = root.querySelector<HTMLButtonElement>("[data-chat-submit]");
+		const messages = root.querySelector<HTMLElement>("[data-chat-messages]");
+		const prompts = root.querySelector<HTMLElement>("[data-chat-prompts]");
+		const turnstileContainer = root.querySelector<HTMLElement>("[data-chat-turnstile]");
+		const verificationStatus = root.querySelector<HTMLElement>("[data-chat-verification-status]");
+		if (!launcher || !panel || !close || !newChat || !form || !input || !submit || !messages || !turnstileContainer) return;
+
+		type ChatSource = { title: string; url: string; sourceType?: string };
+		type StoredChatMessage = {
+			kind: "user" | "assistant";
+			text: string;
+			sources?: ChatSource[];
+		};
+
+		const apiHref = root.dataset.apiHref || "/api/chat";
+		const locale = root.dataset.locale || "en";
+		const legacyStorageKey = `drbulja-chat:v1:${locale}`;
+		const legacyOpenStorageKey = `${legacyStorageKey}:open`;
+		const legacyDraftStorageKey = `${legacyStorageKey}:draft`;
+		const storageKey = `drbulja-chat:v2:${locale}`;
+		const openStorageKey = `${storageKey}:open`;
+		const draftStorageKey = `${storageKey}:draft`;
+		const maxStoredTurns = 30;
+		const maxContextTurns = 3;
+		const unavailableMessage = root.dataset.unavailable ||
+			"The assistant is temporarily unavailable. Please try again in a moment.";
+		const sourcesLabel = root.dataset.sources || "Sources";
+		const requestFailedMessage = root.dataset.requestFailed || "Assistant request failed";
+		const turnstileSiteKey = root.dataset.turnstileSiteKey || "";
+		const verifyingMessage = root.dataset.verifying || "Verifying...";
+		const verificationFailedMessage = root.dataset.verificationFailed || "Verification failed. Please try again.";
+		let busy = false;
+
+		type TurnstileApi = {
+			render: (
+				container: HTMLElement | string,
+				options: {
+					sitekey: string;
+					action: string;
+					execution: "execute";
+					appearance: "interaction-only";
+					theme: "auto";
+					size: "flexible";
+					callback: (token: string) => void;
+					"error-callback": () => void;
+					"expired-callback": () => void;
+					"timeout-callback": () => void;
+					"unsupported-callback": () => void;
+				},
+			) => string;
+			execute: (widgetId: string) => void;
+			reset: (widgetId: string) => void;
+		};
+
+		type TurnstileWindow = typeof window & { turnstile?: TurnstileApi };
+		let turnstileWidgetId: string | null = null;
+		let turnstileRenderPromise: Promise<string> | null = null;
+		let pendingVerificationResolve: ((token: string) => void) | null = null;
+		let pendingVerificationReject: ((error: Error) => void) | null = null;
+
+		const setVerificationStatus = (message = "") => {
+			if (verificationStatus) verificationStatus.textContent = message;
+		};
+
+		const ensureTurnstileApi = async (): Promise<TurnstileApi> => {
+			const startedAt = Date.now();
+			while (Date.now() - startedAt <= 10_000) {
+				const api = (window as TurnstileWindow).turnstile;
+				if (api) return api;
+				await new Promise<void>((resolve) => window.setTimeout(resolve, 100));
+			}
+			throw new Error("Turnstile failed to load.");
+		};
+
+		const rejectPendingVerification = () => {
+			const reject = pendingVerificationReject;
+			pendingVerificationResolve = null;
+			pendingVerificationReject = null;
+			reject?.(new Error(verificationFailedMessage));
+		};
+
+		const ensureChatTurnstileWidget = async (): Promise<string> => {
+			if (turnstileWidgetId) return turnstileWidgetId;
+			if (turnstileRenderPromise) return turnstileRenderPromise;
+			if (!turnstileSiteKey) throw new Error(verificationFailedMessage);
+
+			turnstileRenderPromise = ensureTurnstileApi().then((api) => {
+				turnstileWidgetId = api.render(turnstileContainer, {
+					sitekey: turnstileSiteKey,
+					action: "chat",
+					execution: "execute",
+					appearance: "interaction-only",
+					theme: "auto",
+					size: "flexible",
+					callback: (token) => {
+						const resolve = pendingVerificationResolve;
+						pendingVerificationResolve = null;
+						pendingVerificationReject = null;
+						setVerificationStatus();
+						resolve?.(token);
+					},
+					"error-callback": rejectPendingVerification,
+					"expired-callback": rejectPendingVerification,
+					"timeout-callback": rejectPendingVerification,
+					"unsupported-callback": rejectPendingVerification,
+				});
+				return turnstileWidgetId;
+			}).finally(() => {
+				turnstileRenderPromise = null;
+			});
+
+			return turnstileRenderPromise;
+		};
+
+		const getFreshTurnstileToken = async (): Promise<string> => {
+			const widgetId = await ensureChatTurnstileWidget();
+			const api = await ensureTurnstileApi();
+			if (pendingVerificationReject) rejectPendingVerification();
+
+			setVerificationStatus(verifyingMessage);
+			return new Promise<string>((resolve, reject) => {
+				pendingVerificationResolve = resolve;
+				pendingVerificationReject = reject;
+				api.execute(widgetId);
+			});
+		};
+
+		const resetChatTurnstile = () => {
+			if (!turnstileWidgetId) return;
+			try {
+				(window as TurnstileWindow).turnstile?.reset(turnstileWidgetId);
+			} catch (error) {
+				console.warn("[chat-ui] Could not reset Turnstile:", error);
+			}
+		};
+
+		const normalizeStoredSources = (value: unknown): ChatSource[] => {
+			if (!Array.isArray(value)) return [];
+			return value
+				.filter((source): source is Record<string, unknown> => Boolean(source) && typeof source === "object")
+				.filter((source) => typeof source.title === "string" && typeof source.url === "string")
+				.map((source) => ({
+					title: String(source.title),
+					url: String(source.url),
+					...(typeof source.sourceType === "string" ? { sourceType: source.sourceType } : {}),
+				}));
+		};
+
+		const normalizeStoredMessages = (value: unknown): StoredChatMessage[] => {
+			if (!Array.isArray(value)) return [];
+			return value
+				.filter((message): message is Record<string, unknown> => Boolean(message) && typeof message === "object")
+				.filter(
+					(message) =>
+						(message.kind === "user" || message.kind === "assistant") &&
+						typeof message.text === "string" &&
+						message.text.trim().length > 0,
+				)
+				.map((message) => ({
+					kind: message.kind as "user" | "assistant",
+					text: String(message.text),
+					sources: normalizeStoredSources(message.sources),
+				}));
+		};
+
+		const trimStoredMessages = (value: unknown): StoredChatMessage[] => {
+			const turns: StoredChatMessage[][] = [];
+
+			for (const message of normalizeStoredMessages(value)) {
+				if (message.kind === "user") {
+					turns.push([message]);
+					continue;
+				}
+
+				const activeTurn = turns.at(-1);
+				if (activeTurn?.length === 1 && activeTurn[0]?.kind === "user") {
+					activeTurn.push(message);
+				}
+			}
+
+			return turns.slice(-maxStoredTurns).flat();
+		};
+
+		const migrateLegacyStorage = () => {
+			try {
+				const existingState = window.localStorage.getItem(storageKey);
+				const legacyState = window.sessionStorage.getItem(legacyStorageKey);
+
+				if (existingState === null && legacyState !== null) {
+					const migratedMessages = trimStoredMessages(JSON.parse(legacyState) as unknown);
+					if (migratedMessages.length > 0) {
+						window.localStorage.setItem(
+							storageKey,
+							JSON.stringify({ version: 2, updatedAt: Date.now(), messages: migratedMessages }),
+						);
+					}
+				}
+
+				if (window.localStorage.getItem(storageKey) !== null || legacyState === "[]") {
+					window.sessionStorage.removeItem(legacyStorageKey);
+				}
+
+				const legacyOpen = window.sessionStorage.getItem(legacyOpenStorageKey);
+				if (window.localStorage.getItem(openStorageKey) === null && (legacyOpen === "1" || legacyOpen === "0")) {
+					window.localStorage.setItem(openStorageKey, legacyOpen);
+				}
+				if (window.localStorage.getItem(openStorageKey) !== null) {
+					window.sessionStorage.removeItem(legacyOpenStorageKey);
+				}
+
+				const legacyDraft = window.sessionStorage.getItem(legacyDraftStorageKey);
+				if (window.localStorage.getItem(draftStorageKey) === null && legacyDraft !== null) {
+					window.localStorage.setItem(draftStorageKey, legacyDraft);
+				}
+				if (window.localStorage.getItem(draftStorageKey) !== null) {
+					window.sessionStorage.removeItem(legacyDraftStorageKey);
+				}
+			} catch (error) {
+				console.warn("[chat-ui] Could not migrate legacy session history:", error);
+			}
+		};
+
+		const readStoredMessages = (): StoredChatMessage[] => {
+			try {
+				const raw = window.localStorage.getItem(storageKey);
+				if (!raw) return [];
+				const parsed = JSON.parse(raw) as unknown;
+				if (!parsed || typeof parsed !== "object") return [];
+
+				const state = parsed as Record<string, unknown>;
+				if (state.version !== 2) return [];
+				return trimStoredMessages(state.messages);
+			} catch (error) {
+				console.warn("[chat-ui] Could not restore local chat history:", error);
+				return [];
+			}
+		};
+
+		migrateLegacyStorage();
+		let storedMessages = readStoredMessages();
+
+		const writeStoredMessages = () => {
+			try {
+				storedMessages = trimStoredMessages(storedMessages);
+				window.localStorage.setItem(
+					storageKey,
+					JSON.stringify({ version: 2, updatedAt: Date.now(), messages: storedMessages }),
+				);
+			} catch (error) {
+				console.warn("[chat-ui] Could not persist local chat history:", error);
+			}
+		};
+
+		const rememberMessage = (message: StoredChatMessage) => {
+			storedMessages.push(message);
+			writeStoredMessages();
+		};
+
+		type ApiHistoryMessage = { role: "user" | "assistant"; content: string };
+
+		const buildRecentHistory = (): ApiHistoryMessage[] => {
+			const completedTurns: Array<[StoredChatMessage, StoredChatMessage]> = [];
+			let pendingUser: StoredChatMessage | null = null;
+
+			for (const message of storedMessages) {
+				if (message.kind === "user") {
+					pendingUser = message;
+					continue;
+				}
+
+				if (!pendingUser) continue;
+				if (message.text !== unavailableMessage) {
+					completedTurns.push([pendingUser, message]);
+				}
+				pendingUser = null;
+			}
+
+			return completedTurns
+				.slice(-maxContextTurns)
+				.flatMap(([userMessage, assistantMessage]) => [
+					{ role: "user" as const, content: userMessage.text },
+					{ role: "assistant" as const, content: assistantMessage.text },
+				]);
+		};
+
+		const setOpen = (open: boolean) => {
+			if (open) panel.removeAttribute("hidden");
+			else panel.setAttribute("hidden", "");
+			launcher.setAttribute("aria-expanded", String(open));
+			root.classList.toggle("is-open", open);
+			try {
+				window.localStorage.setItem(openStorageKey, open ? "1" : "0");
+			} catch {
+				// localStorage may be unavailable in restricted browser modes.
+			}
+			if (open) {
+				window.setTimeout(() => input.focus(), 0);
+				void ensureChatTurnstileWidget().catch((error) => {
+					console.warn("[chat-ui] Could not prepare Turnstile:", error);
+				});
+			}
+		};
+
+		const scrollMessages = () => {
+			messages.scrollTop = messages.scrollHeight;
+		};
+
+		const appendBoldMarkdown = (target: HTMLElement, value: string) => {
+			const boldPattern = /\*\*(.+?)\*\*/g;
+			let cursor = 0;
+			let match: RegExpExecArray | null;
+
+			while ((match = boldPattern.exec(value)) !== null) {
+				if (match.index > cursor) {
+					target.appendChild(document.createTextNode(value.slice(cursor, match.index)));
+				}
+
+				const strong = document.createElement("strong");
+				strong.textContent = match[1];
+				target.appendChild(strong);
+				cursor = match.index + match[0].length;
+			}
+
+			if (cursor < value.length) {
+				target.appendChild(document.createTextNode(value.slice(cursor)));
+			}
+		};
+
+		const createMathNode = (source: string, display: boolean) => {
+			const node = document.createElement(display ? "div" : "span");
+			node.className = display ? "dr-chat__math-display" : "dr-chat__math-inline";
+			node.dataset.katexSource = source;
+			node.dataset.katexDisplay = String(display);
+			node.textContent = display ? `\\[${source}\\]` : `\\(${source}\\)`;
+			return node;
+		};
+
+		const appendInlineMarkdown = (target: HTMLElement, value: string) => {
+			for (const token of tokenizeChatInlineMath(value)) {
+				if (token.type === "math") {
+					target.appendChild(createMathNode(token.source, false));
+				} else {
+					appendBoldMarkdown(target, token.value);
+				}
+			}
+		};
+
+		const appendMarkdownText = (body: HTMLElement, text: string) => {
+			const lines = text.split("\n");
+			let index = 0;
+
+			const isSpecialLine = (line: string) => {
+				const trimmed = line.trim();
+				return (
+					trimmed === "" ||
+					/^[-*•]\s+/.test(trimmed) ||
+					/^\d+[.)]\s+/.test(trimmed) ||
+					/^#{1,3}\s+/.test(trimmed)
+				);
+			};
+
+			while (index < lines.length) {
+				const trimmed = lines[index]?.trim() || "";
+				if (!trimmed) {
+					index += 1;
+					continue;
+				}
+
+				const headingMatch = trimmed.match(/^#{1,3}\s+(.+)$/);
+				if (headingMatch) {
+					const heading = document.createElement("p");
+					heading.className = "dr-chat__answer-heading";
+					appendInlineMarkdown(heading, headingMatch[1]);
+					body.appendChild(heading);
+					index += 1;
+					continue;
+				}
+
+				const bulletMatch = trimmed.match(/^[-*•]\s+(.+)$/);
+				if (bulletMatch) {
+					const list = document.createElement("ul");
+					while (index < lines.length) {
+						const itemMatch = (lines[index]?.trim() || "").match(/^[-*•]\s+(.+)$/);
+						if (!itemMatch) break;
+						const item = document.createElement("li");
+						appendInlineMarkdown(item, itemMatch[1]);
+						list.appendChild(item);
+						index += 1;
+					}
+					body.appendChild(list);
+					continue;
+				}
+
+				const numberedMatch = trimmed.match(/^\d+[.)]\s+(.+)$/);
+				if (numberedMatch) {
+					const list = document.createElement("ol");
+					while (index < lines.length) {
+						const itemMatch = (lines[index]?.trim() || "").match(/^\d+[.)]\s+(.+)$/);
+						if (!itemMatch) break;
+						const item = document.createElement("li");
+						appendInlineMarkdown(item, itemMatch[1]);
+						list.appendChild(item);
+						index += 1;
+					}
+					body.appendChild(list);
+					continue;
+				}
+
+				const paragraphLines: string[] = [];
+				while (index < lines.length && !isSpecialLine(lines[index] || "")) {
+					paragraphLines.push((lines[index] || "").trim());
+					index += 1;
+				}
+				const paragraph = document.createElement("p");
+				appendInlineMarkdown(paragraph, paragraphLines.join(" "));
+				body.appendChild(paragraph);
+			}
+		};
+
+		const renderAssistantAnswer = (article: HTMLElement, text: string) => {
+			const body = document.createElement("div");
+			body.className = "dr-chat__answer";
+			// Be tolerant of compact model output such as
+			// "Intro: - **Item one** - **Item two**" by restoring the
+			// intended list boundaries before parsing lines.
+			const normalizedText = text
+				.replace(/\r\n?/g, "\n")
+				.replace(/\s+([-*])\s+(?=\*\*)/g, "\n$1 ");
+
+			for (const token of tokenizeChatDisplayMath(normalizedText)) {
+				if (token.type === "math") {
+					body.appendChild(createMathNode(token.source, true));
+				} else {
+					appendMarkdownText(body, token.value);
+				}
+			}
+
+			article.appendChild(body);
+		};
+
+		const addMessage = (kind: "user" | "assistant", text: string) => {
+			const article = document.createElement("article");
+			article.className = `dr-chat__message dr-chat__message--${kind}`;
+
+			if (kind === "assistant") {
+				renderAssistantAnswer(article, text);
+			} else {
+				const paragraph = document.createElement("p");
+				paragraph.textContent = text;
+				article.appendChild(paragraph);
+			}
+
+			messages.appendChild(article);
+			const renderMath = (window as typeof window & { __renderDrBuljaMath?: () => void }).__renderDrBuljaMath;
+			renderMath?.();
+			scrollMessages();
+			return article;
+		};
+
+		const addSources = (
+			article: HTMLElement,
+			sources: Array<{ title?: unknown; url?: unknown; sourceType?: unknown }>,
+		) => {
+			const safeSources = sources.filter(
+				(source) => typeof source.title === "string" && typeof source.url === "string",
+			);
+			if (safeSources.length === 0) return;
+
+			const wrapper = document.createElement("div");
+			wrapper.className = "dr-chat__sources";
+
+			const label = document.createElement("p");
+			label.className = "dr-chat__sources-label";
+			label.textContent = sourcesLabel;
+			wrapper.appendChild(label);
+
+			const list = document.createElement("ol");
+			list.className = "dr-chat__sources-list";
+
+			for (const source of safeSources) {
+				const item = document.createElement("li");
+				const link = document.createElement("a");
+				link.href = String(source.url);
+				link.target = "_blank";
+				link.rel = "noopener noreferrer";
+
+				const title = document.createElement("span");
+				title.className = "dr-chat__source-title";
+				title.textContent = String(source.title);
+				link.appendChild(title);
+
+				if (typeof source.sourceType === "string") {
+					const meta = document.createElement("span");
+					meta.className = "dr-chat__source-meta";
+					meta.textContent = String(source.sourceType).replace(/s$/, "");
+					link.appendChild(meta);
+				}
+
+				const arrow = document.createElement("span");
+				arrow.className = "dr-chat__source-arrow";
+				arrow.setAttribute("aria-hidden", "true");
+				arrow.textContent = "↗";
+				link.appendChild(arrow);
+
+				item.appendChild(link);
+				list.appendChild(item);
+			}
+
+			wrapper.appendChild(list);
+			article.appendChild(wrapper);
+		};
+
+		const setBusy = (next: boolean) => {
+			busy = next;
+			input.disabled = next;
+			submit.disabled = next;
+			newChat.disabled = next;
+			submit.textContent = next ? "…" : "→";
+		};
+
+		const ask = async (rawQuestion: string) => {
+			const question = rawQuestion.trim();
+			if (!question || busy) return;
+			const history = buildRecentHistory();
+			setOpen(true);
+			setBusy(true);
+
+			addMessage("user", question);
+			rememberMessage({ kind: "user", text: question });
+			input.value = "";
+			try {
+				window.localStorage.removeItem(draftStorageKey);
+			} catch {
+				// localStorage may be unavailable in restricted browser modes.
+			}
+			prompts?.setAttribute("hidden", "");
+
+			type ChatResponsePayload = {
+				ok?: boolean;
+				answer?: string;
+				message?: string;
+				verificationRequired?: boolean;
+				sources?: Array<{ title?: unknown; url?: unknown; sourceType?: unknown }>;
+			};
+
+			const sendRequest = async (turnstileToken?: string) => {
+				const body: Record<string, unknown> = { question, locale, history };
+				if (turnstileToken) body.turnstileToken = turnstileToken;
+				const response = await fetch(apiHref, {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify(body),
+				});
+				const payload = (await response.json()) as ChatResponsePayload;
+				return { response, payload };
+			};
+
+			let usedTurnstile = false;
+			try {
+				let result = await sendRequest();
+
+				if (result.response.status === 403 && result.payload.verificationRequired === true) {
+					setVerificationStatus(verifyingMessage);
+					let turnstileToken: string;
+					try {
+						turnstileToken = await getFreshTurnstileToken();
+						usedTurnstile = true;
+					} catch (error) {
+						console.warn("[chat-ui] Turnstile verification failed:", error);
+						throw new Error(verificationFailedMessage);
+					}
+					result = await sendRequest(turnstileToken);
+				}
+
+				const { response, payload } = result;
+				if (!response.ok || !payload.ok || !payload.answer) {
+					if (response.status === 403) throw new Error(verificationFailedMessage);
+					throw new Error(payload.message || requestFailedMessage);
+				}
+
+				const safeSources = normalizeStoredSources(payload.sources);
+				const article = addMessage("assistant", payload.answer);
+				addSources(article, safeSources);
+				rememberMessage({
+					kind: "assistant",
+					text: payload.answer,
+					sources: safeSources,
+				});
+			} catch (error) {
+				console.error("[chat-ui] Request failed:", error);
+				const message = error instanceof Error && error.message === verificationFailedMessage
+					? verificationFailedMessage
+					: unavailableMessage;
+				addMessage("assistant", message);
+				rememberMessage({ kind: "assistant", text: message });
+			} finally {
+				if (usedTurnstile) resetChatTurnstile();
+				setVerificationStatus();
+				setBusy(false);
+				input.focus();
+			}
+		};
+
+		const initialMessageNodes = Array.from(messages.children).map((node) => node.cloneNode(true));
+
+		if (storedMessages.length > 0) {
+			prompts?.setAttribute("hidden", "");
+			for (const message of storedMessages) {
+				const article = addMessage(message.kind, message.text);
+				if (message.kind === "assistant" && message.sources?.length) {
+					addSources(article, message.sources);
+				}
+			}
+		}
+
+		try {
+			input.value = window.localStorage.getItem(draftStorageKey) || "";
+			if (window.localStorage.getItem(openStorageKey) === "1") {
+				setOpen(true);
+			}
+		} catch {
+			// localStorage may be unavailable in restricted browser modes.
+		}
+
+		scrollMessages();
+
+		launcher.addEventListener("click", () => setOpen(panel.hasAttribute("hidden")));
+		close.addEventListener("click", () => {
+			setOpen(false);
+			launcher.focus();
+		});
+
+		newChat.addEventListener("click", () => {
+			if (busy) return;
+			storedMessages = [];
+			input.value = "";
+			messages.replaceChildren(...initialMessageNodes.map((node) => node.cloneNode(true)));
+			prompts?.removeAttribute("hidden");
+			try {
+				window.localStorage.removeItem(storageKey);
+				window.localStorage.removeItem(draftStorageKey);
+			} catch {
+				// localStorage may be unavailable in restricted browser modes.
+			}
+			scrollMessages();
+			input.focus();
+		});
+
+		form.addEventListener("submit", (event) => {
+			event.preventDefault();
+			void ask(input.value);
+		});
+
+		input.addEventListener("input", () => {
+			try {
+				window.localStorage.setItem(draftStorageKey, input.value);
+			} catch {
+				// localStorage may be unavailable in restricted browser modes.
+			}
+		});
+
+		input.addEventListener("keydown", (event) => {
+			if (event.key === "Enter" && !event.shiftKey) {
+				event.preventDefault();
+				void ask(input.value);
+			}
+		});
+
+		root.querySelectorAll<HTMLButtonElement>("[data-chat-prompt]").forEach((button) => {
+			button.addEventListener("click", () => void ask(button.dataset.chatPrompt || ""));
+		});
+
+		document.addEventListener("keydown", (event) => {
+			if (event.key === "Escape" && !panel.hasAttribute("hidden")) {
+				setOpen(false);
+				launcher.focus();
+			}
+		});
+	}
+
+	document.querySelectorAll<HTMLElement>("[data-dr-chat]").forEach(setupDrBuljaChat);
+	document.addEventListener("astro:page-load", () => {
+		document.querySelectorAll<HTMLElement>("[data-dr-chat]").forEach(setupDrBuljaChat);
+	});
+</script>
+
+<style is:global>
+	.dr-chat {
+		position: fixed;
+		right: clamp(1rem, 2.2vw, 1.75rem);
+		bottom: clamp(1rem, 2.2vw, 1.75rem);
+		z-index: 140;
+		font-family: var(--font-body);
+	}
+
+	.dr-chat__launcher {
+		display: inline-flex;
+		align-items: center;
+		gap: .65rem;
+		min-height: 3.25rem;
+		padding: .78rem 1rem;
+		color: var(--dr-black);
+		background: var(--dr-orange);
+		border: 1px solid var(--dr-orange);
+		border-radius: 999px;
+		box-shadow: 0 12px 32px rgba(10, 9, 11, .22);
+		font-family: var(--font-mono);
+		font-size: .72rem;
+		font-weight: 700;
+		letter-spacing: .045em;
+		text-transform: uppercase;
+		cursor: pointer;
+		transition: transform 160ms ease, background 160ms ease, color 160ms ease;
+	}
+
+	.dr-chat__launcher:is(:hover, :focus-visible) {
+		color: var(--dr-white);
+		background: var(--dr-black);
+		border-color: var(--dr-black);
+		outline: none;
+		transform: translateY(-2px);
+	}
+
+	.dr-chat.is-open .dr-chat__launcher { visibility: hidden; }
+	.dr-chat__spark { font-size: 1rem; line-height: 1; }
+
+	.dr-chat__panel {
+		position: absolute;
+		right: 0;
+		bottom: 0;
+		width: min(26rem, calc(100vw - 2rem));
+		height: min(39rem, calc(100dvh - 3rem));
+		display: grid;
+		grid-template-rows: auto minmax(0, 1fr) auto auto;
+		color: var(--dr-white);
+		background: var(--dr-black);
+		border: 1px solid #3c3631;
+		box-shadow: 0 24px 70px rgba(10, 9, 11, .34);
+		overflow: hidden;
+	}
+
+	.dr-chat__panel[hidden] { display: none; }
+
+	.dr-chat__header {
+		display: flex;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: 1rem;
+		padding: 1.2rem 1.25rem 1rem;
+		border-bottom: 1px solid #36312f;
+	}
+
+	.dr-chat__header h2 {
+		margin: .25rem 0 .35rem;
+		color: var(--dr-white);
+		font-size: clamp(1.35rem, 4vw, 1.7rem);
+		line-height: 1.05;
+	}
+
+	.dr-chat__header p:last-child {
+		max-width: 22rem;
+		margin: 0;
+		color: #bdb3a9;
+		font-size: .78rem;
+		line-height: 1.5;
+	}
+
+	.dr-chat__eyebrow {
+		margin: 0;
+		color: var(--dr-orange);
+		font-family: var(--font-mono);
+		font-size: .62rem;
+		font-weight: 700;
+		letter-spacing: .12em;
+	}
+
+	.dr-chat__header-actions {
+		display: flex;
+		align-items: center;
+		gap: .45rem;
+		flex: 0 0 auto;
+	}
+
+	.dr-chat__new {
+		min-height: 2.35rem;
+		padding: 0 .7rem;
+		color: #bdb3a9;
+		background: transparent;
+		border: 1px solid #49413c;
+		font-family: var(--font-mono);
+		font-size: .58rem;
+		font-weight: 700;
+		letter-spacing: .06em;
+		text-transform: uppercase;
+		cursor: pointer;
+	}
+
+	.dr-chat__new:is(:hover, :focus-visible) {
+		color: var(--dr-black);
+		background: var(--dr-orange);
+		border-color: var(--dr-orange);
+		outline: none;
+	}
+
+	.dr-chat__new:disabled {
+		opacity: .58;
+		cursor: wait;
+	}
+
+	.dr-chat__close {
+		width: 2.35rem;
+		height: 2.35rem;
+		flex: 0 0 auto;
+		padding: 0;
+		color: #bdb3a9;
+		background: transparent;
+		border: 1px solid #49413c;
+		border-radius: 50%;
+		font-size: 1.35rem;
+		line-height: 1;
+		cursor: pointer;
+	}
+
+	.dr-chat__close:is(:hover, :focus-visible) {
+		color: var(--dr-black);
+		background: var(--dr-orange);
+		border-color: var(--dr-orange);
+		outline: none;
+	}
+
+	.dr-chat__messages {
+		min-height: 0;
+		display: flex;
+		flex-direction: column;
+		gap: .95rem;
+		overflow-y: auto;
+		padding: 1rem 1.1rem 1.15rem;
+		background: #12100f;
+		scrollbar-width: thin;
+		scrollbar-color: #4a423c transparent;
+	}
+
+	.dr-chat__message {
+		width: fit-content;
+		max-width: 88%;
+		padding: .85rem .95rem;
+		border: 1px solid transparent;
+		border-radius: 1rem;
+		box-shadow: 0 6px 18px rgba(0, 0, 0, .14);
+		font-size: .86rem;
+		line-height: 1.62;
+	}
+
+	.dr-chat__message > p { margin: 0; }
+
+	.dr-chat__answer {
+		display: grid;
+		gap: .68rem;
+	}
+
+	.dr-chat__answer :is(p, ul, ol) {
+		margin: 0;
+	}
+
+	.dr-chat__answer :is(ul, ol) {
+		display: grid;
+		gap: .4rem;
+		padding-left: 1.2rem;
+	}
+
+	.dr-chat__answer li {
+		padding-left: .12rem;
+	}
+
+	.dr-chat__answer strong {
+		color: #fff7ee;
+		font-weight: 700;
+	}
+
+	.dr-chat__math-inline {
+		display: inline-block;
+		max-width: 100%;
+		vertical-align: -.08em;
+	}
+
+	.dr-chat__math-display {
+		max-width: 100%;
+		margin: .7rem 0 .85rem;
+		overflow-x: auto;
+		overflow-y: hidden;
+		padding: .08rem 0 .18rem;
+	}
+
+	.dr-chat__math-display .katex-display {
+		margin: 0;
+	}
+
+	.dr-chat__math-display .katex {
+		font-size: 1em;
+	}
+
+	.dr-chat__answer-heading {
+		color: var(--dr-orange);
+		font-family: var(--font-mono);
+		font-size: .72rem;
+		font-weight: 700;
+		letter-spacing: .035em;
+		text-transform: uppercase;
+	}
+	.dr-chat__message--assistant {
+		align-self: flex-start;
+		margin-right: auto;
+		color: #f1e8df;
+		background: #29241f;
+		border-color: #494039;
+		border-bottom-left-radius: .3rem;
+	}
+
+	.dr-chat__message--user {
+		align-self: flex-end;
+		margin-left: auto;
+		max-width: 82%;
+		color: var(--dr-black);
+		background: var(--dr-orange);
+		border-color: #f4a24a;
+		border-bottom-right-radius: .3rem;
+	}
+
+	.dr-chat__sources {
+		display: grid;
+		gap: .55rem;
+		margin-top: .9rem;
+		padding-top: .8rem;
+		border-top: 1px solid #3d3732;
+	}
+
+	.dr-chat__sources-label {
+		margin: 0;
+		color: #9f9388;
+		font-family: var(--font-mono);
+		font-size: .58rem;
+		font-weight: 700;
+		letter-spacing: .1em;
+		text-transform: uppercase;
+	}
+
+	.dr-chat__sources-list {
+		display: grid;
+		gap: .42rem;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+
+	.dr-chat__sources-list li { margin: 0; }
+
+	.dr-chat__sources a {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		grid-template-areas:
+			"title arrow"
+			"meta arrow";
+		gap: .14rem .6rem;
+		align-items: center;
+		padding: .58rem .65rem;
+		color: #efe5dc;
+		background: #211e1c;
+		border: 1px solid #403934;
+		font-size: .76rem;
+		line-height: 1.35;
+		text-decoration: none;
+		transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+	}
+
+	.dr-chat__source-title {
+		grid-area: title;
+		min-width: 0;
+		font-weight: 650;
+	}
+
+	.dr-chat__source-meta {
+		grid-area: meta;
+		color: #8f8378;
+		font-family: var(--font-mono);
+		font-size: .58rem;
+		letter-spacing: .08em;
+		text-transform: uppercase;
+	}
+
+	.dr-chat__source-arrow {
+		grid-area: arrow;
+		color: var(--dr-orange);
+		font-size: .9rem;
+	}
+
+	.dr-chat__sources a:is(:hover, :focus-visible) {
+		color: var(--dr-white);
+		background: #2a2522;
+		border-color: var(--dr-orange);
+		outline: none;
+	}
+
+	.dr-chat__prompts {
+		display: flex;
+		gap: .45rem;
+		overflow-x: auto;
+		padding: 0 1.1rem .85rem;
+		scrollbar-width: none;
+	}
+	.dr-chat__prompts[hidden] { display: none; }
+	.dr-chat__prompts::-webkit-scrollbar { display: none; }
+	.dr-chat__prompts button {
+		flex: 0 0 auto;
+		padding: .55rem .7rem;
+		color: #d4c9bf;
+		background: transparent;
+		border: 1px solid #49413c;
+		font-family: var(--font-mono);
+		font-size: .62rem;
+		cursor: pointer;
+	}
+	.dr-chat__prompts button:is(:hover, :focus-visible) {
+		color: var(--dr-black);
+		background: var(--dr-orange);
+		border-color: var(--dr-orange);
+		outline: none;
+	}
+
+	.dr-chat__form {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) 3rem;
+		border-top: 1px solid #3d3732;
+		background: var(--dr-black-deep);
+	}
+
+	.dr-chat__turnstile {
+		grid-column: 1 / -1;
+		width: 100%;
+		display: flex;
+		justify-content: center;
+		overflow: hidden;
+	}
+
+	.dr-chat__verification-status {
+		grid-column: 1 / -1;
+		min-height: 0;
+		margin: 0;
+		padding: 0 .9rem;
+		color: #a99d92;
+		font-family: var(--font-mono);
+		font-size: .58rem;
+		line-height: 1.4;
+	}
+
+	.dr-chat__verification-status:empty { display: none; }
+
+	.dr-chat__form textarea {
+		width: 100%;
+		min-height: 3.6rem;
+		max-height: 8rem;
+		resize: vertical;
+		padding: 1rem;
+		color: var(--dr-white);
+		background: transparent;
+		border: 0;
+		outline: 0;
+		font: inherit;
+		font-size: .85rem;
+		line-height: 1.45;
+	}
+
+	.dr-chat__form textarea::placeholder { color: #8d837b; }
+	.dr-chat__form button {
+		border: 0;
+		border-left: 1px solid #3d3732;
+		color: var(--dr-black);
+		background: var(--dr-orange);
+		font-size: 1.2rem;
+		font-weight: 700;
+		cursor: pointer;
+	}
+	.dr-chat__form button:is(:hover, :focus-visible) {
+		color: var(--dr-orange);
+		background: #1c1917;
+		outline: none;
+	}
+	.dr-chat__form :is(textarea, button):disabled { opacity: .58; cursor: wait; }
+
+	@media (max-width: 42rem) {
+		.dr-chat { right: .6rem; bottom: .6rem; }
+		.dr-chat__launcher { min-height: 3rem; padding: .7rem .9rem; }
+		.dr-chat__panel {
+			position: fixed;
+			right: .5rem;
+			bottom: .5rem;
+			left: .5rem;
+			width: auto;
+			height: min(88dvh, 44rem);
+		}
+		.dr-chat__message--assistant { max-width: 92%; }
+		.dr-chat__message--user { max-width: 86%; }
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.dr-chat__launcher { transition: none; }
+	}
+</style>

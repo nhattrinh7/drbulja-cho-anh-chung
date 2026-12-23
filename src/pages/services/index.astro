@@ -1,0 +1,53 @@
+---
+import { getSection, getTaxonomyTermsWithCacheHint } from "emdash";
+import Base from "@layouts/Base.astro";
+import { loadListing } from "@queries/listing";
+import ScientificServiceArchive from "@site/compositions/ScientificServiceArchive.astro";
+import type { ServiceView } from "@site/service-view";
+import { archiveCopyFromSection } from "@site/config/archive-copy";
+import { createDateFormatter, DEFAULT_SITE_LOCALE, resolveSiteLocale } from "@site/config/locale";
+import { getPresentationCopy } from "@site/config/presentation-copy";
+import { collectionIndexHref, entryHref, publicHrefPathname, isCanonicalPublicPath, termHref, toTermLinks } from "@site/config/url-policy";
+
+const locale = resolveSiteLocale(Astro.currentLocale);
+const formatDate = createDateFormatter(locale, "short");
+const uiCopy = getPresentationCopy(locale).services;
+const cursor = Astro.url.searchParams.get("cursor") || undefined;
+const servicesHref = collectionIndexHref("services", locale);
+const canonicalPathname = publicHrefPathname(servicesHref);
+if (!isCanonicalPublicPath(Astro.originPathname, canonicalPathname)) {
+  return Astro.redirect(`${servicesHref}${Astro.url.search}`, 308);
+}
+const canonical = new URL(servicesHref, Astro.url.origin).toString();
+
+const [listing, lineResult, archiveSection] = await Promise.all([
+  loadListing("services", { locale, orderBy: { created_at: "asc" }, limit: 20, cursor, includeTerms: ["line","tag"] }),
+  getTaxonomyTermsWithCacheHint("line", { includeCounts: false, locale }),
+  getSection("archive-services"),
+]);
+if (listing.error) {
+  console.error(`[services:${locale}] Failed to load listing:`, listing.error);
+  return new Response("Unable to load services", { status: 500 });
+}
+if (Astro.cache?.enabled) { Astro.cache.set(listing.cacheHint); Astro.cache.set(lineResult.cacheHint); }
+
+const services: ServiceView[] = listing.entries.map((service) => ({
+  title: service.data.title,
+  href: entryHref("services", service, locale),
+  excerpt: service.data.excerpt,
+  image: service.data.featured_image,
+  lines: toTermLinks("line", listing.getTerms("line", service.data.id), locale),
+  tags: toTermLinks("tag", listing.getTerms("tag", service.data.id), locale),
+  date: service.data.publishedAt ? formatDate(service.data.publishedAt) : service.data.original_date,
+}));
+const lines = lineResult.data.map((line) => ({ label: line.label, href: termHref("line", line, locale) }));
+const sectionCopy = locale === DEFAULT_SITE_LOCALE ? archiveCopyFromSection(archiveSection?.content) : {};
+const title = sectionCopy.title ?? uiCopy.defaultTitle;
+const intro = sectionCopy.intro ?? uiCopy.defaultIntro;
+const firstPageHref = cursor ? servicesHref : undefined;
+const nextPageHref = listing.nextCursor ? `${servicesHref}?cursor=${encodeURIComponent(listing.nextCursor)}` : undefined;
+---
+
+<Base scientificPage="services" title={uiCopy.title} description={intro} {canonical}>
+  <ScientificServiceArchive {locale} {title} {intro} meta={sectionCopy.meta} {services} {lines} allHref={servicesHref} {firstPageHref} {nextPageHref} />
+</Base>

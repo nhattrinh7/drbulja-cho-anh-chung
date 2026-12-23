@@ -1,0 +1,228 @@
+---
+import type { HTMLAttributes } from "astro/types";
+import { FieldImage } from "@components/media";
+import type { PageLayoutBlock } from "../../../emdash-env";
+import type { CuratedEntryView } from "@site/DrBuljaBlocks.astro";
+import type { SiteLocale } from "@site/config/locale";
+import { getScientificCopy } from "@site/config/scientific-copy";
+
+interface Props {
+  blocks?: readonly PageLayoutBlock[] | null;
+  locale: SiteLocale;
+  curatedEntries?: Readonly<Record<string, CuratedEntryView>>;
+  layoutEdit?: HTMLAttributes<"div">;
+  showcases?: Partial<Record<"patents" | "workshops" | "tutorials" | "solutions", CuratedEntryView>>;
+  researchEntries?: readonly (CuratedEntryView & { overrideImage?: CuratedEntryView["image"]; backupImageUrl?: string })[];
+  productEntries?: readonly (CuratedEntryView & {
+    kicker?: string | null;
+    overrideImage?: CuratedEntryView["image"];
+    specs?: readonly { value: string; label: string }[];
+  })[];
+  expertiseFallback?: readonly { icon?: "simulation" | "filter" | "manufacturing"; title: string; description: string }[];
+  hrefs: {
+    research: string;
+    about: string;
+    products: string;
+    patents: string;
+    services: string;
+  };
+}
+const {
+  blocks, locale, curatedEntries = {}, layoutEdit = {}, hrefs, showcases = {},
+  researchEntries = [], productEntries = [], expertiseFallback = [],
+} = Astro.props;
+const pageBlocks = blocks ?? [];
+const copy = getScientificCopy(locale).home;
+const hero = pageBlocks.find((b) => b._type === "profile_hero");
+const expertise = pageBlocks.find((b) => b._type === "expertise");
+const editorial = pageBlocks.find((b) => b._type === "editorial_split");
+const curated = pageBlocks.filter((b) => b._type === "curated_entries");
+// Block order is editor-controlled and older Home pages placed Posts inside
+// their "Selected Work" block. Never treat that Post block as the Products data.
+const selected = curated.find((block) => block.items?.some((item) => item.collection === "products"));
+const practice = curated.find((block) => block.items?.some((item) => item.collection === "services"));
+const latest = curated.find((block) => block._key === "blk0007120")
+  ?? curated.find((block) => block.items?.some((item) => item.collection === "posts"));
+const signal = pageBlocks.find((b) => b._type === "signal_pathways");
+
+const resolveBlockEntries = (block: Extract<PageLayoutBlock, { _type: "curated_entries" }> | undefined) => (block?.items ?? []).flatMap((item) => {
+  if (!item.collection) return [];
+  const entry = curatedEntries[`${item.collection}:${item.entry_slug}`];
+  return entry ? [{ ...entry, kicker: item.kicker, overrideImage: item.image }] : [];
+});
+const selectedEntries = resolveBlockEntries(selected);
+const practiceEntries = resolveBlockEntries(practice);
+const latestEntries = resolveBlockEntries(latest);
+const latestSlides: readonly (CuratedEntryView & { overrideImage?: CuratedEntryView["image"]; backupImageUrl?: string })[] = researchEntries.length
+  ? researchEntries.slice(0, 5)
+  : latestEntries.slice(0, 5);
+const productSlides: readonly (CuratedEntryView & {
+  kicker?: string | null;
+  overrideImage?: CuratedEntryView["image"];
+  specs?: readonly { value: string; label: string }[];
+})[] = productEntries.length
+  ? productEntries.slice(0, 2)
+  : selectedEntries.filter((entry) => entry.collection === "products").slice(0, 2);
+const featuredProduct = productSlides[0];
+const expertiseItems = expertise?.items?.length ? expertise.items : expertiseFallback;
+const featuredPatent = showcases.patents;
+const knowledgeChoices = [
+  { entry: showcases.workshops, label: getScientificCopy(locale).workshops.library, action: getScientificCopy(locale).workshops.explore },
+  { entry: showcases.tutorials, label: getScientificCopy(locale).tutorials.library, action: getScientificCopy(locale).tutorials.read },
+  { entry: showcases.solutions, label: getScientificCopy(locale).solutions.archive, action: getScientificCopy(locale).solutions.read },
+].filter((item): item is { entry: CuratedEntryView; label: string; action: string } => Boolean(item.entry));
+const knowledgeCards = knowledgeChoices.length
+  ? knowledgeChoices.map(({ entry, label, action }) => ({ ...entry, label, action, displayImage: entry.image }))
+  : [...practiceEntries, ...latestEntries].slice(0, 3).map((entry) => ({ ...entry, label: entry.kicker || entry.meta || copy.technicalKnowledge, action: copy.exploreEntry, displayImage: entry.overrideImage || entry.image }));
+const role = hero?.role || copy.roleFallback;
+const heroSummary = hero?.summary || editorial?.body || copy.summaryFallback;
+const splitAccent = (value: string) => {
+  const parts = value.trim().split(/\s+/);
+  return parts.length > 1
+    ? { lead: parts.slice(0, -1).join(" "), accent: parts.at(-1) ?? "" }
+    : { lead: "", accent: value };
+};
+// The section names are part of the approved multilingual visual system;
+// old CMS block headings like "The work speaks for itself" must not replace them.
+const researchHeading = splitAccent(copy.ourResearch);
+const expertiseHeading = splitAccent(copy.ourExpertise);
+const productsHeading = splitAccent(copy.ourProducts);
+const patentsHeading = splitAccent(copy.ourPatents);
+const knowledgeHeading = splitAccent(practice?.heading || copy.knowledgeHeading);
+---
+
+<div class="scientific-home-page" {...layoutEdit}>
+  <section class="hero hero-reference" id="top" aria-labelledby="hero-title">
+    <div class="hero-visual" aria-hidden="true"><img src="/scientific-redesign/pages/homepage/images/home-hero-rf-scene.webp" alt="" width="1536" height="1024" fetchpriority="high" /></div>
+    <div class="hero-atmosphere" aria-hidden="true"></div>
+    <div class="shell hero-layout"><div class="hero-copy">
+      <p class="kicker hero-kicker"><span class="kicker-line"></span>{hero?.eyebrow || copy.journalOf}</p>
+      <h1 id="hero-title">DR. SENAD <span>BULJA<i>.</i></span></h1>
+      <p class="degrees">PhD <span>·</span> FIET <span>·</span> SMIEEE</p>
+      <p class="hero-lead">{copy.heroLead}</p>
+      <p class="hero-detail">{heroSummary}</p>
+      <div class="hero-cta-line"><a class="button-primary" href={hrefs.research}>{latest?.cta_label?.replace(/↗/g, "").trim() || copy.exploreResearch} <span aria-hidden="true">↗</span></a><a class="text-link" href={hrefs.about}>{hero?.primary_cta_label?.replace(/↗/g, "").trim() || copy.aboutResearcher} <span aria-hidden="true">↗</span></a></div>
+      <div class="hero-statline" aria-label={copy.profileFigures}><div><strong>20<span>+</span></strong><small>{copy.yearsResearch}</small></div><div><strong>70<span>+</span></strong><small>{copy.patentsFiled}</small></div><div><strong>70<span>+</span></strong><small>{copy.scientificPublications}</small></div></div>
+    </div></div>
+    <div class="hero-bottom shell"><span class="tiny-marker" aria-hidden="true"><svg viewBox="0 0 54 22"><path d="M1 11H11l3-6 5 12 5-16 5 20 4-10h20"></path></svg></span>{copy.spectrumEngineering} <span class="hero-bottom-right">{role} <span aria-hidden="true">↓</span></span></div>
+  </section>
+
+  <section class="section scientific-section" id="research" aria-labelledby="research-title"><div class="shell">
+    <div class="research-topline"><div><p class="kicker"><span class="kicker-line"></span>{copy.originalResearch}</p><h2 id="research-title">{researchHeading.lead}{researchHeading.lead && " "}<em>{researchHeading.accent}</em></h2></div><a class="research-browse" href={hrefs.research}>{copy.browseResearch}</a></div>
+    <div class="story-layout" data-scientific-story-gallery>
+      <div class="story-list" aria-label={copy.ourResearch}>
+        {latestSlides.map((entry,index)=><button type="button" class:list={["story-entry", index===0 && "is-selected"]} data-story-select={index} aria-pressed={index===0}><span class="story-num">{String(index+1).padStart(2,"0")}</span><span class="story-head">{entry.title}</span><span class="story-arrow" aria-hidden="true">↗</span></button>)}
+      </div>
+      {latestSlides.length > 0 && <div class="story-stage">
+        {latestSlides.map((entry,index)=><div class="scientific-story-panel" data-story-panel={index} hidden={index!==0}>
+          <div class="story-stage-top"><span>{copy.originalFigure}</span><span>FIG. {String(index+1).padStart(2,"0")} / {String(latestSlides.length).padStart(2,"0")}</span></div>
+          <div class:list={["scientific-figure-container", (entry.overrideImage || entry.image) ? "is-loaded" : "image-unavailable"]}>{(entry.overrideImage || entry.image) && <FieldImage image={entry.overrideImage || entry.image} alt={entry.title} priority={index === 0} data-figure-backup={entry.backupImageUrl} />}<span class="image-fallback" role="status">{copy.originalFigure}</span></div>
+          <div class="story-stage-caption"><h3>{entry.title}</h3></div>
+          <div class="stage-controls"><span>{copy.originalFigure}</span><div class="scientific-stage-actions"><a class="inline-link" href={entry.href}>{copy.readResearch} <span aria-hidden="true">↗</span></a><div class="scientific-stage-nav"><button type="button" data-story-prev aria-label={copy.previousResearch}>←</button><button type="button" data-story-next aria-label={copy.nextResearch}>→</button></div></div></div>
+        </div>)}
+      </div>}
+    </div>
+  </div></section>
+
+  <section class="section expertise-section" id="expertise" aria-labelledby="expertise-title"><div class="shell">
+    <div class="expertise-head"><p class="kicker"><span class="kicker-line"></span>{copy.engineeringCapability}</p><h2 id="expertise-title">{expertiseHeading.lead}{expertiseHeading.lead && " "}<em>{expertiseHeading.accent}</em></h2></div>
+    <div class="expertise-grid">{expertiseItems.map((item,index)=>{
+      const icon = item.icon ?? (["simulation", "filter", "manufacturing"] as const)[index];
+      const demoTitleLines = locale === "en" && icon === "simulation" && item.title === "Simulation & Evaluations"
+        ? ["Simulation &", "Evaluations"]
+        : locale === "en" && icon === "filter" && item.title === "Specialized Filter Design"
+          ? ["Specialized Filter", "Design"]
+          : locale === "en" && icon === "manufacturing" && item.title === "Manufacturing Validation"
+            ? ["Manufacturing", "Validation"]
+            : null;
+      return <article class="expertise-card"><div class="expertise-headrow"><span class="expertise-icon" aria-hidden="true">
+      {icon === "simulation" ? <svg viewBox="0 0 60 60"><rect height="44" rx="3" width="44" x="8" y="8"></rect><rect height="20" rx="2" width="20" x="20" y="20"></rect><path d="M20 10v10m10-10v10m10-10v10M20 40v10m10-10v10m10-10v10M10 20h10M10 30h10M10 40h10m20-20h10m-10 10h10m-10 10h10"></path></svg> : icon === "filter" ? <svg viewBox="0 0 60 60"><rect height="42" rx="3" width="24" x="20" y="8"></rect><path d="M25 15h14M25 21h14M25 27h14m-14 7h14M25 40h14M7 19h10m-4-4 4 4-4 4M7 32h10m-4-4 4 4-4 4M7 45h10m-4-4 4 4-4 4"></path><circle cx="32" cy="44" r="1"></circle></svg> : <svg viewBox="0 0 60 60"><path d="M7 49h46M12 49V23l11 7V19l11 9V13h15v36M16 35h4m5 0h4m-13 7h4m5 0h4m11-20h4m-4 9h4m-4 9h4M37 13V7h7v6"></path></svg>}
+    </span><h3>{demoTitleLines ? <>{demoTitleLines[0]}<br />{demoTitleLines[1]}</> : item.title}</h3></div><p>{item.description}</p></article>;
+    })}</div>
+  </div></section>
+
+  <section class="section engineering-section" id="engineering" aria-labelledby="engineering-title"><div class="shell">
+    <div class="section-heading engineering-heading"><div><p class="kicker"><span class="kicker-line"></span>{copy.productsEyebrow}</p><h2 id="engineering-title">{productsHeading.lead}{productsHeading.lead && " "}<em>{productsHeading.accent}</em></h2></div><p class="section-intro">{selected?.intro || copy.productsIntro}</p></div>
+    {featuredProduct && <div class="device-layout" data-scientific-device-gallery>
+      <div class="device-display"><span class="device-cross device-cross-a" aria-hidden="true"></span><span class="device-cross device-cross-b" aria-hidden="true"></span><svg class="device-path" viewBox="0 0 700 500" preserveAspectRatio="none" aria-hidden="true"><path d="M-12 440H122L208 366H364L485 262H710"></path></svg>
+        <div class="device-image-shell is-loaded">{productSlides.map((entry,index)=><div class="scientific-device-image" data-device-image={index} hidden={index!==0}>{(entry.overrideImage || entry.image) ? <FieldImage image={entry.overrideImage || entry.image} alt={entry.title} /> : <span class="image-fallback">RF / PRODUCT</span>}</div>)}</div>
+        <div class="device-image-label"><span>{copy.originalDocumentation}</span><span>{copy.product} 01 / {String(productSlides.length).padStart(2,"0")}</span></div>
+      </div>
+      <div class="device-info">
+        {productSlides.map((entry,index)=><div class="scientific-device-detail" data-device-detail={index} hidden={index!==0}><p class="device-eyebrow">{entry.kicker || copy.product}</p><h3>{entry.title}</h3>{entry.excerpt && <p class="device-summary">{entry.excerpt}</p>}{entry.specs && entry.specs.length > 0 && <div class="device-specs">{entry.specs.map((spec) => <div><strong>{spec.value}</strong><small>{spec.label}</small></div>)}</div>}<a class="inline-link" href={entry.href}>{copy.viewRecord} <span aria-hidden="true">↗</span></a></div>)}
+        <div class="device-selector" aria-label={copy.ourProducts}>{productSlides.map((entry,index)=><button type="button" class:list={["device-choice",index===0 && "is-selected"]} aria-pressed={index===0} data-device-select={index}><span>{String(index+1).padStart(2,"0")}</span>{entry.title}</button>)}</div>
+      </div>
+    </div>}
+    {practiceEntries.length > 0 && <div class="services-strip"><div><span class="mini-label">{practice?.eyebrow || copy.engineeringPractice}</span>{practice?.intro && <p>{practice.intro}</p>}</div><div class="services-list">{practiceEntries.slice(0,5).map((entry)=><span>{entry.title}</span>)}</div><a href={hrefs.services}>{copy.exploreEntry} <span aria-hidden="true">↗</span></a></div>}
+  </div></section>
+
+  <section class="section patent-section" id="patented-innovation" aria-labelledby="patent-title"><div class="shell">
+    <div class="section-heading patent-heading"><div><p class="kicker"><span class="kicker-line"></span>{copy.invention}</p><h2 id="patent-title">{patentsHeading.lead}{patentsHeading.lead && " "}<em>{patentsHeading.accent}</em></h2></div><p class="section-intro">{signal?.body || copy.inventionBody}</p></div>
+    <div class="patent-dossier"><div class="patent-copy"><p class="patent-status"><span class="status-dot"></span>{copy.invention}</p><h3>{featuredPatent?.title || signal?.heading || copy.inventionHeading}</h3><p class="patent-description">{featuredPatent?.excerpt || signal?.body || copy.inventionBody}</p><a class="inline-link" href={featuredPatent?.href || hrefs.patents}>{featuredPatent ? copy.viewRecord : copy.explorePatents} <span aria-hidden="true">↗</span></a></div><div class="patent-sheet"><div class="patent-sheet-top"><span>{copy.originalFigure}</span><span>RF / IP</span></div><div class="patent-figure-frame is-loaded">{featuredPatent?.image ? <FieldImage image={featuredPatent.image} alt={featuredPatent.title} /> : <div class="scientific-patent-art" aria-hidden="true"><span>RF</span><i></i><span>IP</span></div>}</div><p>{featuredPatent?.title || copy.inventionHeading}</p></div></div>
+    <a class="quiet-cta" href={hrefs.patents}>{copy.explorePatents} <span aria-hidden="true">↗</span></a>
+  </div></section>
+
+  <section class="section knowledge-section" id="knowledge" aria-labelledby="knowledge-title"><div class="shell"><div class="section-heading knowledge-heading"><div><p class="kicker"><span class="kicker-line"></span>{practice?.eyebrow || copy.technicalKnowledge}</p><h2 id="knowledge-title">{knowledgeHeading.lead}{knowledgeHeading.lead && " "}<em>{knowledgeHeading.accent}</em></h2></div><p class="section-intro">{practice?.intro || editorial?.body}</p></div><div class="knowledge-grid">{knowledgeCards.map((entry,index)=><article class="knowledge-card"><a class="knowledge-image" href={entry.href}>{entry.displayImage ? <FieldImage image={entry.displayImage} alt={entry.title} /> : <span class="image-fallback">RF / KNOWLEDGE</span>}</a><div class="knowledge-content"><span class="knowledge-type">{entry.label} <i>0{index+1}</i></span><h3>{entry.title}</h3>{entry.excerpt && <p>{entry.excerpt}</p>}<a href={entry.href}>{entry.action} <span>↗</span></a></div></article>)}</div></div></section>
+</div>
+
+<script>
+  function initScientificHomeGalleries() {
+    // This is a progressive fallback for URLs that fail to load. It never
+    // changes a real scientific figure or substitutes an unrelated picture.
+    document.querySelectorAll<HTMLElement>("[data-scientific-story-gallery] .scientific-figure-container").forEach(frame => {
+      const picture = frame.querySelector<HTMLImageElement>("img");
+      if (!picture || picture.dataset.researchImageObserved === "true") return;
+      picture.dataset.researchImageObserved = "true";
+      const markError = () => {
+        // Prefer the actual Portable Text figure; if that particular media
+        // object is unavailable, retry once with the same Post's featured image.
+        const backup = picture.dataset.figureBackup;
+        if (backup && picture.dataset.figureBackupAttempted !== "true"
+            && new URL(backup, document.baseURI).href !== picture.currentSrc) {
+          picture.dataset.figureBackupAttempted = "true";
+          picture.src = backup;
+          return;
+        }
+        frame.classList.add("image-unavailable");
+      };
+      const markLoaded = () => frame.classList.remove("image-unavailable");
+      picture.addEventListener("error", markError);
+      picture.addEventListener("load", markLoaded);
+      if (picture.complete) {
+        if (picture.naturalWidth > 0) markLoaded();
+        else if (picture.currentSrc) markError();
+      }
+    });
+    document.querySelectorAll<HTMLElement>("[data-scientific-story-gallery], [data-scientific-device-gallery]").forEach(gallery => {
+      if (gallery.dataset.interactiveReady === "true") return;
+      gallery.dataset.interactiveReady = "true";
+      const isStory = gallery.hasAttribute("data-scientific-story-gallery");
+      const selector = isStory ? "[data-story-select]" : "[data-device-select]";
+      const panel = isStory ? "[data-story-panel]" : "[data-device-image], [data-device-detail]";
+      const selectors = gallery.querySelectorAll<HTMLButtonElement>(selector);
+      const panels = gallery.querySelectorAll<HTMLElement>(panel);
+      const selectSlide = (index: number) => {
+        selectors.forEach((item, i) => {
+          item.classList.toggle("is-selected", i === index);
+          item.setAttribute("aria-pressed", String(i === index));
+        });
+        panels.forEach((item) => {
+          const slide = Number(item.dataset[isStory ? "storyPanel" : item.hasAttribute("data-device-image") ? "deviceImage" : "deviceDetail"]);
+          item.hidden = slide !== index;
+        });
+      };
+      selectors.forEach((button, index) => button.addEventListener("click", () => selectSlide(index)));
+      if (isStory && selectors.length > 0) {
+        gallery.querySelectorAll<HTMLButtonElement>("[data-story-prev], [data-story-next]").forEach((button) => {
+          button.addEventListener("click", () => {
+            const current = [...selectors].findIndex((item) => item.getAttribute("aria-pressed") === "true");
+            const offset = button.hasAttribute("data-story-prev") ? -1 : 1;
+            selectSlide((current + offset + selectors.length) % selectors.length);
+          });
+        });
+      }
+    });
+  }
+  initScientificHomeGalleries();
+  document.addEventListener("astro:page-load", initScientificHomeGalleries);
+</script>

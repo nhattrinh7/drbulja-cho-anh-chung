@@ -1,0 +1,14 @@
+---
+import type { PostCardDataProps } from "@components/post";
+interface Props { posts: readonly PostCardDataProps[]; variant?: string; }
+const { posts, variant = "default" } = Astro.props;
+---
+<div class:list={["archive-list",variant === "tutorials" && "tutorial-reading-list",variant === "workshops" && "workshop-session-list",variant === "solutions" && "solution-tiles"]}>
+  {posts.map((post,index) => <a class="archive-row" href={post.href} data-title={post.title.toLocaleLowerCase()}>
+    <span class="item-index">{String(index+1).padStart(2,"0")}</span>
+    <span class="archive-entry"><strong>{post.title}</strong>
+      <small>{(post.categories ?? []).map((category) => category.label).join(" · ") || "DR BULJA ARCHIVE"}{post.published?.label && <><span class="dotsep">·</span>{post.published.label}</>}</small>
+    </span>
+    <span aria-hidden="true" class="item-arrow">↗</span>
+  </a>)}
+</div>

@@ -1,0 +1,86 @@
+---
+import { decodeSlug, getEmDashEntry, getSeoMeta } from "emdash";
+import Base from "@layouts/Base.astro";
+import { resolveMediaUrl } from "@components/media";
+import { loadSiteIdentity } from "@queries/site-identity";
+import { loadMappedTermVariants } from "@queries/term";
+import SearchDetail from "@site/SearchDetail.astro";
+import { DEFAULT_SITE_LOCALE, resolveSiteLocale } from "@site/config/locale";
+import { getSiteMessages } from "@site/config/messages";
+import { getPresentationCopy } from "@site/config/presentation-copy";
+import { collectionIndexHref, entryHref, homeHref, publicHrefPathname, isCanonicalPublicPath, termHref, toTermLinks } from "@site/config/url-policy";
+
+const locale = resolveSiteLocale(Astro.currentLocale);
+const messages = getSiteMessages(locale);
+const uiCopy = getPresentationCopy(locale).services;
+const slug = decodeSlug(Astro.params.slug);
+if (!slug) return new Response(null,{status:404});
+const { entry: service, error, cacheHint, fallbackLocale } = await getEmDashEntry("services", slug, { locale });
+if (error) { console.error(`[service:${locale}:${slug}]`, error); return new Response("Unable to load service",{status:500}); }
+if (!service || fallbackLocale) return new Response(null,{status:404});
+if (Astro.cache?.enabled) Astro.cache.set(cacheHint);
+
+const serviceHref = entryHref("services", service, locale);
+const canonicalPathname = publicHrefPathname(serviceHref);
+if (!isCanonicalPublicPath(Astro.originPathname, canonicalPathname)) {
+  return Astro.redirect(`${serviceHref}${Astro.url.search}`, 308);
+}
+
+const identityResult = await loadSiteIdentity();
+if (Astro.cache?.enabled) Astro.cache.set(identityResult.cacheHint);
+const featuredImageUrl = resolveMediaUrl(service.data.featured_image, Astro.url.origin);
+const seo = getSeoMeta(service, { siteTitle: identityResult.identity.siteTitle, siteUrl: Astro.url.origin, path: canonicalPathname, defaultOgImage: featuredImageUrl });
+const servicesHref = collectionIndexHref("services", locale);
+const lines = toTermLinks("line", service.data.terms?.line ?? [], locale);
+const tags = toTermLinks("tag", service.data.terms?.tag ?? [], locale);
+const resourceDefinitions = [
+  { slug: "researches", image: "/images/archive-heroes/research.jpg" },
+  { slug: "workshops", image: "/images/archive-heroes/workshop.png" },
+  { slug: "patents", image: "/images/archive-heroes/patent.jpg" },
+] as const;
+const resourceTerms = await loadMappedTermVariants(
+  "category",
+  resourceDefinitions.map((item) => item.slug),
+  DEFAULT_SITE_LOCALE,
+  locale,
+);
+if (resourceTerms.error) {
+  console.error(`[service-resources:${locale}:${slug}] Failed to resolve translated categories:`, resourceTerms.error);
+}
+if (Astro.cache?.enabled) {
+  for (const hint of resourceTerms.cacheHints) Astro.cache.set(hint);
+}
+const resourceLinks = resourceDefinitions.flatMap((definition) => {
+  const mapped = resourceTerms.items.find((item) => item.source.slug === definition.slug);
+  if (!mapped) return [];
+  return [{
+    label: mapped.target.label,
+    href: termHref("category", mapped.target, locale),
+    image: definition.image,
+  }];
+});
+const breadcrumbs = [
+  { label: messages.shell.home, href: homeHref(locale) },
+  { label: uiCopy.title, href: servicesHref },
+  { label: service.data.title, href: serviceHref },
+];
+---
+
+<Base title={seo.title} pageTitle={seo.ogTitle} description={seo.description} image={seo.ogImage} canonical={seo.canonical} robots={seo.robots} content={{ collection:"services", id:service.data.id, slug:service.id }}>
+  <SearchDetail
+    {locale}
+    title={service.data.title}
+    excerpt={service.data.excerpt}
+    titleEdit={service.edit.title}
+    summaryEdit={service.edit.excerpt}
+    featuredImage={service.data.featured_image}
+    featuredImageEdit={service.edit.featured_image}
+    description={service.data.description ?? []}
+    descriptionEdit={service.edit.description}
+    {breadcrumbs}
+    {lines}
+    {tags}
+    {resourceLinks}
+    originalUrl={service.data.original_url}
+  />
+</Base>

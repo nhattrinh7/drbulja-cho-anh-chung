@@ -1,0 +1,26 @@
+---
+import type { PostCardDataProps } from "@components/post";
+import type { SiteLocale } from "@site/config/locale";
+import { getPresentationCopy } from "@site/config/presentation-copy";
+import ArchiveHero from "@site/ArchiveHero.astro";
+import ArchiveRows from "@site/ArchiveRows.astro";
+interface ArchiveLink { label:string; href:string; current?:boolean }
+interface Labels {
+  eyebrow:string;title:string;summary:string;topicsNavigation:string;all:string;
+  empty:string;firstPage:string;nextPage:string;pagination:string;
+  author:string;published:string;readingTime:string;readingTimeUnit:string;category:string;tags:string;
+}
+interface Props { locale:SiteLocale;posts?:readonly PostCardDataProps[];categories?:readonly ArchiveLink[];allHref:string;firstPageHref?:string;nextPageHref?:string;labels:Labels }
+const {locale,posts=[],categories=[],allHref,firstPageHref,nextPageHref,labels}=Astro.props;
+const copy=getPresentationCopy(locale).archive;
+---
+<ArchiveHero {locale} eyebrow={labels.eyebrow} title={labels.title} intro={labels.summary} artLabel={copy.journal}/>
+<section class="archive-body">
+  <div class="shell">
+    <nav class="dr-filter-bar" aria-label={labels.topicsNavigation}><a href={allHref} aria-current={categories.some(c=>c.current)?undefined:"page"}>{labels.all}</a>{categories.map(category=><a href={category.href} aria-current={category.current?"page":undefined}>{category.label}</a>)}</nav>
+    <div class="archive-toolbar"><div class="archive-counter"><strong>{posts.length.toString().padStart(2,"0")}</strong><span>{copy.entriesOnPage}</span></div><label class="archive-search-wrap"><span>{copy.filterByTitle}</span><input data-filter-titles type="search" placeholder={copy.searchArchiveTitles} aria-label={copy.filterTitlesAria} /></label></div>
+    {posts.length>0?<ArchiveRows {posts}/>:<p class="empty-state">{labels.empty}</p>}
+    <p class="empty-state" data-filter-empty hidden>{copy.noMatchingEntries}</p>
+    {(firstPageHref||nextPageHref)&&<nav class="dr-archive-pagination" aria-label={labels.pagination}>{firstPageHref?<a href={firstPageHref}>{labels.firstPage}</a>:<span/>}{nextPageHref&&<a href={nextPageHref}>{labels.nextPage}</a>}</nav>}
+  </div>
+</section>

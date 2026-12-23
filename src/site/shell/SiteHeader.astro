@@ -1,0 +1,84 @@
+---
+import { LOCALE_PREFERENCE_COOKIE } from "@site/config/geo-locale";
+import CanonicalLiveSearch from "./CanonicalLiveSearch.astro";
+import { LanguageSwitcher } from "@components/navigation";
+import { getPresentationCopy } from "@site/config/presentation-copy";
+import type { SiteHeaderProps } from "./shell-contract";
+interface Props extends SiteHeaderProps {}
+const {
+  locale, identity, items: rawItems, currentPath, homeHref, contactHref, searchHref,
+  labels, searchApiHref, localeLinks: rawLocaleLinks, menuAvailable = true,
+  menuSupplementedCount = 0, menuCmsCount = 0,
+} = Astro.props;
+const items = rawItems ?? [];
+const localeLinks = rawLocaleLinks ?? [];
+const copy = getPresentationCopy(locale);
+const { siteTitle } = identity;
+const titleParts = siteTitle.trim().split(/\s+/);
+const drWord = "DR";
+const buljaWord = (titleParts.slice(1).join(" ") || siteTitle).toUpperCase();
+---
+<div class="topline"><div class="shell topline-inner"><span>DR. SENAD BULJA <b>PhD · FIET · SMIEEE</b></span><span>{copy.header.research}</span></div></div>
+<header class="site-header" id="top" data-site-header data-primary-menu-state={!menuAvailable ? "seed-fallback" : menuSupplementedCount > 0 ? "cms-supplemented" : "cms-exact"} data-primary-menu-cms-count={menuCmsCount} data-primary-menu-supplemented-count={menuSupplementedCount}>
+  <div class="shell header-inner">
+    <a aria-label={`${siteTitle} ${copy.header.homepage}`} class="brand" href={homeHref}><span class="brand-dr">{drWord}</span><span class="brand-bulja">{buljaWord}</span></a>
+    {items.length > 0 && (
+      <nav class="main-nav" id="site-main-nav" aria-label={labels.primaryNavigation} data-menu-count={items.length}>
+        {items.map((item) => {
+          const active = item.current === true || item.url === currentPath;
+          return <a href={item.url} target={item.target ?? undefined} rel={item.target === "_blank" ? "noopener noreferrer" : undefined}
+            class:list={[active && "is-active"]} aria-current={active ? "page" : undefined}>{item.label}</a>;
+        })}
+        <a class="nav-mobile-contact" href={contactHref}>{copy.header.contact}</a>
+      </nav>
+    )}
+    <div class="nav-actions">
+      <button class="search-toggle" type="button" aria-expanded="false" aria-controls="site-search-panel" data-search-toggle aria-label={labels.searchPlaceholder}>
+        <svg fill="none" height="20" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" width="20" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m16 16 5 5"></path></svg>
+      </button>
+      {localeLinks.length > 1 && <LanguageSwitcher links={localeLinks} preferenceCookieName={LOCALE_PREFERENCE_COOKIE} label={labels.languageNavigation} class="site-language" />}
+      <a class="header-contact" href={contactHref}>{copy.header.contactCta}</a>
+      <button class="menu-toggle" type="button" aria-label={labels.openMenu} aria-expanded="false" aria-controls="site-main-nav" data-menu-toggle><span></span><span></span><span></span></button>
+    </div>
+  </div>
+  <div class="demo-search-panel" id="site-search-panel" data-search-panel hidden>
+    <div class="shell demo-search-inner"><CanonicalLiveSearch placeholder={labels.searchPlaceholder} {searchHref} apiHref={searchApiHref} /><a href={searchHref}>{copy.header.fullSearch}</a></div>
+  </div>
+</header>
+<script>
+  const header = document.querySelector<HTMLElement>("[data-site-header]");
+  const menuToggle = header?.querySelector<HTMLButtonElement>("[data-menu-toggle]");
+  const nav = header?.querySelector<HTMLElement>(".main-nav");
+  const searchToggle = header?.querySelector<HTMLButtonElement>("[data-search-toggle]");
+  const searchPanel = header?.querySelector<HTMLElement>("[data-search-panel]");
+  if (header && menuToggle && nav) {
+    nav.id = "site-main-nav";
+    const closeMenu = () => { header.classList.remove("nav-open"); menuToggle.setAttribute("aria-expanded", "false"); };
+    menuToggle.addEventListener("click", () => {
+      const open = header.classList.toggle("nav-open");
+      menuToggle.setAttribute("aria-expanded", String(open));
+    });
+    nav.addEventListener("click", (event) => { if ((event.target as Element).closest("a")) closeMenu(); });
+    window.addEventListener("resize", () => { if (window.innerWidth > 980) closeMenu(); });
+  }
+  if (searchToggle && searchPanel) {
+    searchToggle.addEventListener("click", () => {
+      const open = !searchPanel.hidden;
+      searchPanel.hidden = open;
+      searchToggle.setAttribute("aria-expanded", String(!open));
+      if (!open) searchPanel.querySelector<HTMLInputElement>("input")?.focus();
+    });
+  }
+</script>
+<style>
+  /* CMS-first primary menu: missing locale slots fall back only to structural navigation. */
+  :global(.public-site-root .site-header .main-nav > a:not(.nav-mobile-contact)) { color:#f4eeea;font-size:12.8px;font-weight:700;white-space:nowrap;flex:0 0 auto; }
+  :global(.public-site-root .site-header .main-nav > a:is(:hover, :focus-visible, .is-active, [aria-current="page"])) { color:#f7a64a; }
+  :global(.public-site-root .site-header .main-nav > a[aria-current="page"]::after) { right:0; }
+  .demo-search-panel { border-top:1px solid #54402f;background:#171310;color:#fff5e6;padding:22px 0; }
+  .demo-search-inner { display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:28px; }
+  .demo-search-inner>a { color:var(--orange);font-size:12px;font-weight:800;white-space:nowrap; }
+  .demo-search-inner :global(input) { min-height:48px; }
+  @media(max-width:1170px) { :global(.public-site-root .site-header .main-nav > a:not(.nav-mobile-contact)) { font-size:12px; } }
+  @media(max-width:980px) { .demo-search-inner{grid-template-columns:1fr;gap:12px} :global(.public-site-root .site-header .main-nav > a:not(.nav-mobile-contact)) { font-size:16px;padding:14px 0; } }
+</style>

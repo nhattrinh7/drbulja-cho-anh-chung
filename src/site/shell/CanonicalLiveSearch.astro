@@ -1,0 +1,91 @@
+---
+interface Props {
+  placeholder: string;
+  searchHref: string;
+  apiHref: string;
+}
+const { placeholder, searchHref, apiHref } = Astro.props;
+---
+
+<div class="canonical-live-search" data-canonical-live-search data-api-href={apiHref}>
+  <form method="get" action={searchHref} role="search" class="canonical-live-search-form">
+    <input type="search" name="q" placeholder={placeholder} aria-label={placeholder} autocomplete="off" aria-autocomplete="list" aria-expanded="false" data-live-search-input />
+  </form>
+  <ul class="canonical-live-search-results" data-live-search-results hidden></ul>
+</div>
+
+<script>
+  type PublicSearchItem = { title: string; collection: string; href: string };
+
+  document.querySelectorAll<HTMLElement>("[data-canonical-live-search]").forEach((root) => {
+    const input = root.querySelector<HTMLInputElement>("[data-live-search-input]");
+    const results = root.querySelector<HTMLUListElement>("[data-live-search-results]");
+    const apiHref = root.dataset.apiHref;
+    if (!input || !results || !apiHref) return;
+
+    let timer: number | undefined;
+    let controller: AbortController | null = null;
+
+    const clear = () => {
+      results.replaceChildren();
+      results.hidden = true;
+      input.setAttribute("aria-expanded", "false");
+    };
+
+    const render = (items: PublicSearchItem[]) => {
+      results.replaceChildren();
+      if (items.length === 0) return clear();
+      for (const item of items) {
+        const li = document.createElement("li");
+        const link = document.createElement("a");
+        const title = document.createElement("span");
+        const kind = document.createElement("small");
+        link.href = item.href;
+        title.textContent = item.title;
+        kind.textContent = item.collection;
+        link.appendChild(title);
+        link.appendChild(kind);
+        li.appendChild(link);
+        results.appendChild(li);
+      }
+      results.hidden = false;
+      input.setAttribute("aria-expanded", "true");
+    };
+
+    input.addEventListener("input", () => {
+      window.clearTimeout(timer);
+      controller?.abort();
+      const query = input.value.trim();
+      if (query.length < 2) return clear();
+      timer = window.setTimeout(async () => {
+        controller = new AbortController();
+        try {
+          const url = new URL(apiHref, window.location.href);
+          url.searchParams.set("q", query);
+          const response = await fetch(url, { headers: { Accept: "application/json" }, signal: controller.signal });
+          if (!response.ok) return clear();
+          const data = await response.json() as { items?: PublicSearchItem[] };
+          render(Array.isArray(data.items) ? data.items : []);
+        } catch (error) {
+          if (!(error instanceof DOMException && error.name === "AbortError")) clear();
+        }
+      }, 180);
+    });
+
+    input.addEventListener("keydown", (event) => { if (event.key === "Escape") clear(); });
+    document.addEventListener("click", (event) => {
+      if (!(event.target instanceof Node) || !root.contains(event.target)) clear();
+    });
+  });
+</script>
+
+<style>
+  .canonical-live-search { position: relative; min-width: 0; }
+  .canonical-live-search-form { margin: 0; }
+  .canonical-live-search-form input { width: 100%; min-height: 48px; padding: 10px 12px; border: 1px solid #6a513d; background: #211914; color: #fff5e6; font: inherit; }
+  .canonical-live-search-results { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; right: 0; margin: 0; padding: 6px; list-style: none; border: 1px solid #54402f; background: #171310; box-shadow: 0 16px 36px rgb(0 0 0 / 28%); }
+  .canonical-live-search-results li + li { border-top: 1px solid #3a2b20; }
+  .canonical-live-search-results a { display: flex; justify-content: space-between; gap: 18px; padding: 10px; color: #fff5e6; text-decoration: none; }
+  .canonical-live-search-results a:hover, .canonical-live-search-results a:focus-visible { background: #2a2019; color: #f7a64a; }
+  .canonical-live-search-results small { flex: 0 0 auto; color: #bba997; text-transform: uppercase; font-size: 10px; letter-spacing: .08em; }
+</style>

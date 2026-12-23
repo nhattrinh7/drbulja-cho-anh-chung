@@ -1,0 +1,66 @@
+---
+import { FieldImage } from "@components/media";
+import type { ServiceView } from "@site/service-view";
+import type { SiteLocale } from "@site/config/locale";
+import { getSiteMessages } from "@site/config/messages";
+import { getPresentationCopy } from "@site/config/presentation-copy";
+import { getScientificCopy } from "@site/config/scientific-copy";
+
+interface LineLink { label: string; href: string }
+interface Props {
+  locale: SiteLocale;
+  title: string;
+  intro: string;
+  meta?: string | null;
+  services: readonly ServiceView[];
+  lines?: readonly LineLink[];
+  allHref: string;
+  firstPageHref?: string;
+  nextPageHref?: string;
+}
+const { locale, title, intro, meta, services, firstPageHref, nextPageHref } = Astro.props;
+const messages = getSiteMessages(locale);
+const presentation = getPresentationCopy(locale).services;
+const copy = getScientificCopy(locale).services;
+const groups = new Map<string, ServiceView[]>();
+for (const service of services) {
+  const key = service.lines?.[0]?.label ?? copy.engineeringServices;
+  const group = groups.get(key) ?? [];
+  group.push(service);
+  groups.set(key, group);
+}
+const grouped = [...groups.entries()];
+const groupId = (index: number) => `service-group-${index + 1}`;
+const expertiseGroups = grouped.slice(0, 3);
+---
+<div class="scientific-services-page">
+  <div class="hero-shell shell">
+    <section class="services-hero scientific-hero-frame" aria-labelledby="page-title">
+      <h1 class="sr-only" id="page-title">{title}</h1>
+      <picture class="hero-picture"><source media="(max-width: 700px)" srcset="/scientific-redesign/pages/services/images/services-hero-mobile.webp" /><img src="/scientific-redesign/pages/services/images/services-hero-approved.webp" width="1672" height="557" alt="" fetchpriority="high" /></picture>
+      <a class="hero-click-zone" href="#capabilities" aria-label={copy.explore}></a>
+      <div class="mobile-hero-copy scientific-hero-localized-copy"><span class="micro">{copy.spectrumEngineering}</span><h2>{title}<span>.</span></h2><p>{intro}</p><a href="#capabilities">{copy.explore} <span>↗</span></a></div>
+    </section>
+  </div>
+
+  <section class="expertise-section shell" id="overview" aria-labelledby="overview-title">
+    <div class="expertise-top"><div class="expertise-intro"><span class="eyebrow"><span class="short-line" aria-hidden="true"></span>{copy.engineeringServices}</span><h2 id="overview-title">{copy.expertiseTitle}<span class="accent-period">.</span></h2></div><span class="expertise-top-line" aria-hidden="true"></span></div>
+    <div class="expertise-grid">
+      {expertiseGroups.map(([group, items], index) => <article class="expertise-chapter"><div class="expertise-heading"><span class="expertise-icon" aria-hidden="true">{index === 0 ? <svg viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linejoin="round" stroke-linecap="round"><path d="m17 3 13 6.6-13 6.6L4 9.6 17 3Z"></path><path d="m4 16.4 13 6.6 13-6.6"></path><path d="m4 23 13 6.6L30 23"></path></svg> : index === 1 ? <svg viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 9h26M4 17h26M4 25h26"></path><circle cx="12" cy="9" r="3" fill="#101415"></circle><circle cx="23" cy="17" r="3" fill="#101415"></circle><circle cx="15" cy="25" r="3" fill="#101415"></circle></svg> : <svg viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4h14v8c0 7-3.5 11-7 11s-7-4-7-11V4Z"></path><path d="M10 7H5v4c0 4 3 6 6 6M24 7h5v4c0 4-3 6-6 6M17 23v5M11 29h12"></path></svg>}</span><div class="expertise-heading-text"><h3>{group}</h3><span class="expertise-rule" aria-hidden="true"></span></div></div><div class="expertise-copy">{items.slice(0,2).map((service)=><p>{service.excerpt || service.title}</p>)}</div></article>)}
+    </div>
+  </section>
+
+  <section class="capabilities shell section scientific-filter-scope" id="capabilities" aria-labelledby="capabilities-title">
+    <div class="capabilities-intro"><div class="cap-intro-left"><span class="eyebrow"><span class="short-line" aria-hidden="true"></span>{copy.specialization}<span class="intro-count">{services.length} {copy.engineeringServices}</span></span><h2 id="capabilities-title">{copy.specializationTitle}<span>.</span></h2></div><p>{meta || intro}</p></div>
+    <div class="capabilities-layout">
+      <aside class="cap-nav" aria-label={copy.groupsAria}><div class="cap-nav-inner"><span class="cap-label">{copy.specialization}</span>{grouped.map(([group], index)=><a class="group-link" href={`#${groupId(index)}`}><span class="link-index">{String(index+1).padStart(2,"0")}</span>{group}</a>)}</div></aside>
+      <div class="cap-content">
+        {grouped.map(([group, items], groupIndex)=><section class="cap-group" id={groupId(groupIndex)} aria-labelledby={`${groupId(groupIndex)}-title`}><header class="cap-group-title"><span class="group-num">{String(groupIndex+1).padStart(2,"0")}</span><div><h3 id={`${groupId(groupIndex)}-title`}>{group}</h3></div></header><div class="service-list">{items.map((service)=><a class="service-row" href={service.href} data-title={`${service.title} ${service.excerpt ?? ""}`.toLocaleLowerCase()}><span class:list={["service-figure", !service.image && "figure-empty"]}>{service.image ? <FieldImage image={service.image} alt={service.title} /> : <span class="no-figure-identifier">RF / ENGINEERING</span>}</span><span class="service-description"><span class="service-name">{service.title}</span>{service.excerpt && <span class="service-lede">{service.excerpt}</span>}</span><span class="row-arrow" aria-hidden="true">↗</span></a>)}</div></section>)}
+        <p data-filter-empty hidden>{presentation.noMatch}</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="process-section" id="process" aria-labelledby="process-title"><div class="shell"><div class="process-heading"><div><div class="section-index"><span class="index-line"></span>{copy.process}</div><h2 id="process-title">{copy.processTitle}</h2></div><p>{copy.processIntro}</p></div><picture class="process-art"><img src="/scientific-redesign/pages/services/images/engineering-process-six-stage.webp" width="1280" height="720" loading="lazy" alt={copy.processAlt} /></picture><ol class="process-mobile">{copy.stages.map((stage,index)=><li><span>{String(index+1).padStart(2,"0")}</span><strong>{stage}</strong></li>)}</ol></div></section>
+  {(firstPageHref || nextPageHref) && <nav class="scientific-pagination shell" aria-label={presentation.pagination}>{firstPageHref && <a href={firstPageHref}>← {messages.taxonomy.firstPage}</a>}{nextPageHref && <a href={nextPageHref}>{messages.taxonomy.nextPage} →</a>}</nav>}
+</div>

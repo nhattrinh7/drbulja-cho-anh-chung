@@ -1,0 +1,120 @@
+---
+import { decodeSlug, getEmDashEntry, getSeoMeta } from "emdash";
+import Base from "@layouts/Base.astro";
+import { resolveMediaUrl } from "@components/media";
+import { loadSiteIdentity } from "@queries/site-identity";
+import ProductDetail from "@site/compositions/ProductDetail.astro";
+import { resolveSiteLocale } from "@site/config/locale";
+import { getSiteMessages } from "@site/config/messages";
+import {
+  collectionIndexHref,
+  entryHref,
+  homeHref,
+  publicHrefPathname, isCanonicalPublicPath,
+  toTermLinks,
+} from "@site/config/url-policy";
+
+const locale = resolveSiteLocale(Astro.currentLocale);
+const messages = getSiteMessages(locale);
+const slug = decodeSlug(Astro.params.slug);
+if (!slug) return new Response(null, { status: 404 });
+
+const { entry: product, error: productError, cacheHint, fallbackLocale } =
+  await getEmDashEntry("products", slug, { locale });
+if (productError) {
+  console.error(`[product:${locale}:${slug}] Failed to load product:`, productError);
+  return new Response("Unable to load product", { status: 500 });
+}
+if (!product || fallbackLocale) return new Response(null, { status: 404 });
+if (Astro.cache?.enabled) Astro.cache.set(cacheHint);
+
+const productHref = entryHref("products", product, locale);
+const canonicalPathname = publicHrefPathname(productHref);
+if (!isCanonicalPublicPath(Astro.originPathname, canonicalPathname)) {
+  return Astro.redirect(`${productHref}${Astro.url.search}`, 308);
+}
+
+const identityResult = await loadSiteIdentity();
+if (Astro.cache?.enabled) Astro.cache.set(identityResult.cacheHint);
+const featuredImageUrl = resolveMediaUrl(product.data.featured_image, Astro.url.origin);
+const seo = getSeoMeta(product, {
+  siteTitle: identityResult.identity.siteTitle,
+  siteUrl: Astro.url.origin,
+  path: canonicalPathname,
+  defaultOgImage: featuredImageUrl,
+});
+const shareUrl = seo.canonical ?? new URL(productHref, Astro.site ?? Astro.url.origin).toString();
+
+const typeLinks = toTermLinks("type", product.data.terms?.type ?? [], locale);
+const tagLinks = toTermLinks("tag", product.data.terms?.tag ?? [], locale);
+
+const productsIndexHref = collectionIndexHref("products", locale);
+const breadcrumbs = [
+  { label: messages.shell.home, href: homeHref(locale) },
+  { label: messages.products.title, href: productsIndexHref },
+  { label: product.data.title, href: productHref },
+];
+
+// WordPress detail pages show the original publish date and credited author
+// beside the title, not the EmDash import timestamp.
+const sourcePublished = product.data.original_date ? new Date(product.data.original_date) : null;
+const detailPublishedDate = sourcePublished && !Number.isNaN(sourcePublished.getTime())
+  ? sourcePublished
+  : product.data.publishedAt;
+const detailPublished = detailPublishedDate
+  ? {
+      label: new Intl.DateTimeFormat(locale === "en" ? "en-GB" : locale, {
+        day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Asia/Ho_Chi_Minh",
+      }).format(detailPublishedDate),
+      datetime: detailPublishedDate.toISOString(),
+    }
+  : undefined;
+const productAuthors = (product.data.bylines ?? []).map((credit) => credit.byline.displayName);
+
+// Related-content intentionally remains unimplemented until the user selects
+// Relation, same-type/category, shared-tag, or removal per the project gate.
+---
+
+<Base
+  legacyDetailStyle
+  title={seo.title}
+  pageTitle={seo.ogTitle}
+  description={seo.description}
+  image={seo.ogImage}
+  canonical={seo.canonical}
+  robots={seo.robots}
+  content={{ collection: "products", id: product.data.id, slug: product.id }}
+>
+  <ProductDetail
+    {locale}
+    title={product.data.title}
+    excerpt={product.data.excerpt}
+    titleEdit={product.edit.title}
+    summaryEdit={product.edit.excerpt}
+    featuredImage={product.data.featured_image}
+    featuredImageEdit={product.edit.featured_image}
+    description={product.data.description ?? []}
+    descriptionEdit={product.edit.description}
+    {breadcrumbs}
+    types={typeLinks}
+    authors={productAuthors}
+    published={detailPublished}
+    tags={tagLinks}
+    originalUrl={product.data.original_url}
+    documentUrl={resolveMediaUrl(product.data.document)}
+    documentFilename={product.data.document?.filename}
+    {shareUrl}
+    shareLabels={messages.sharing}
+    labels={{
+      breadcrumbs: messages.products.breadcrumbs,
+      product: messages.products.title,
+      type: messages.products.type,
+      tags: messages.products.tags,
+      inThisProduct: messages.products.inThisProduct,
+      tocLabel: messages.products.tocLabel,
+      downloadHere: messages.products.downloadHere,
+      author: messages.posts.author,
+      published: messages.posts.published,
+    }}
+  />
+</Base>

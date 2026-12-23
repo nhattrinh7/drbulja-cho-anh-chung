@@ -1,0 +1,61 @@
+---
+import type { HTMLAttributes } from "astro/types";
+import type { MediaValue } from "emdash";
+import { resolveMediaUrl } from "./media-url";
+
+interface Props extends Omit<HTMLAttributes<"img">, "src" | "width" | "height"> {
+  image?: MediaValue | string | null;
+  width?: number;
+  height?: number;
+  priority?: boolean;
+}
+
+const {
+  image,
+  alt,
+  width,
+  height,
+  priority = false,
+  class: className,
+  style,
+  ...rest
+} = Astro.props;
+
+const media = typeof image === "object" && image ? image : null;
+const src = typeof image === "string" ? image : resolveMediaUrl(image);
+const finalAlt = alt ?? media?.alt ?? "";
+const finalWidth = width ?? media?.width;
+const finalHeight = height ?? media?.height;
+const focalX = typeof media?.focalX === "number" ? media.focalX : undefined;
+const focalY = typeof media?.focalY === "number" ? media.focalY : undefined;
+const objectPosition = focalX !== undefined || focalY !== undefined
+  ? `${Math.round((focalX ?? 0.5) * 100)}% ${Math.round((focalY ?? 0.5) * 100)}%`
+  : undefined;
+const finalStyle = [
+  typeof style === "string" ? style : undefined,
+  objectPosition ? `object-position:${objectPosition}` : undefined,
+].filter(Boolean).join(";");
+---
+
+{src && (
+  <img
+    src={src}
+    alt={finalAlt}
+    width={finalWidth}
+    height={finalHeight}
+    loading={priority ? "eager" : "lazy"}
+    fetchpriority={priority ? "high" : undefined}
+    decoding="async"
+    class:list={["field-image", className]}
+    style={finalStyle || undefined}
+    {...rest}
+  />
+)}
+
+<style>
+  .field-image {
+    display: block;
+    max-width: 100%;
+    height: auto;
+  }
+</style>

@@ -1,0 +1,226 @@
+---
+import type { PageLayoutBlock } from '../../emdash-env'
+
+type ExpertiseValue = Extract<PageLayoutBlock, { _type: 'expertise' }>
+
+interface Props {
+  value: ExpertiseValue
+}
+
+const { value } = Astro.props
+---
+
+<section class='expertise-section' aria-labelledby={`expertise-${value._key}`}>
+  <svg class='expertise-circuit' viewBox='0 0 430 620' aria-hidden='true'>
+    <g fill='none' stroke='currentColor' stroke-width='2'>
+      <path d='M-30 88h68l46 80h74l48 82h98' />
+      <path d='M36 620l58-102-47-82 46-79-48-83 43-75' />
+      <path d='M0 430h91l45 78h87l42 73h91' />
+      <path d='M130 100l51 88h93l42-73-53-92' />
+      <path d='M116 350l53-92h96l51 89v108' />
+    </g>
+    <g fill='currentColor'>
+      <circle cx='38' cy='168' r='7' />
+      <circle cx='88' cy='199' r='7' />
+      <circle cx='93' cy='357' r='7' />
+      <circle cx='136' cy='508' r='7' />
+      <circle cx='265' cy='581' r='6' />
+      <circle cx='316' cy='115' r='7' />
+    </g>
+    <g fill='none' stroke='currentColor' stroke-width='2'>
+      <circle cx='169' cy='258' r='10' />
+      <circle cx='169' cy='258' r='4' />
+      <circle cx='93' cy='357' r='10' />
+    </g>
+  </svg>
+
+  <div class='shell expertise-inner'>
+    <h2 id={`expertise-${value._key}`}>{value.heading} <span>{value.accent}</span></h2>
+
+    <div class='expertise-grid'>
+      {(value.items ?? []).map((item) => (
+        <article class='expertise-card'>
+          <div class='expertise-card-heading'>
+            <span class='expertise-icon' aria-hidden='true'>
+              {item.icon === 'simulation' && (
+                <svg viewBox='0 0 64 64'>
+                  <rect x='9' y='9' width='46' height='46' rx='3' />
+                  <path d='M19 9v7m9-7v8m9-8v8m9-8v7M19 55v-7m9 7v-8m9 8v-8m9 8v-7M9 19h7M9 28h8M9 37h8M9 46h7M55 19h-7M55 28h-8M55 37h-8M55 46h-7' />
+                  <rect x='22' y='22' width='20' height='20' rx='2' />
+                  <path d='M27 27h10v10H27zM17 17l7 7m23-7-7 7M17 47l7-7m23 7-7-7' />
+                </svg>
+              )}
+              {item.icon === 'filter' && (
+                <svg viewBox='0 0 64 64'>
+                  <rect x='18' y='8' width='27' height='38' rx='3' />
+                  <circle cx='31.5' cy='20' r='4' />
+                  <path d='M23 30h17M23 36h17M11 18h7m-7 0 5-5m-5 5 5 5M52 18h-7m7 0-5-5m5 5-5 5M11 34h7m-7 0 5-5m-5 5 5 5' />
+                  <path d='M38 40l13 5v8c0 5-6 9-13 11-7-2-13-6-13-11v-8z' />
+                  <path d='m32 52 4 4 8-9' />
+                </svg>
+              )}
+              {item.icon === 'manufacturing' && (
+                <svg viewBox='0 0 64 64'>
+                  <path d='M8 54h49M16 54V31l13-7v30M29 54V18h20v36M34 18v-7h8v7M11 31h5M10 25l6 3M10 37l6-3' />
+                  <path d='M35 26h5v5h-5zM44 26h5v5h-5zM35 36h5v5h-5zM44 36h5v5h-5zM35 46h14v8' />
+                </svg>
+              )}
+            </span>
+            <h3>{item.title}</h3>
+          </div>
+          <p>{item.description}</p>
+        </article>
+      ))}
+    </div>
+  </div>
+</section>
+
+<style>
+  .expertise-section {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    padding: clamp(4.5rem, 7vw, 7rem) 0 clamp(5rem, 8vw, 8rem);
+    color: #fff;
+    background: #121214;
+  }
+
+  .expertise-inner {
+    position: relative;
+    z-index: 1;
+  }
+
+  .expertise-circuit {
+    position: absolute;
+    inset: 8rem auto auto 0;
+    width: min(28rem, 32vw);
+    color: #3c3c3f;
+    opacity: .9;
+  }
+
+  h2 {
+    margin: 0;
+    font-size: clamp(3rem, 4.5vw, 4.5rem);
+    font-weight: 800;
+    letter-spacing: -.055em;
+    line-height: 1;
+  }
+
+  h2 span,
+  h3 {
+    color: var(--orange, #f7a64a);
+  }
+
+  .expertise-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: clamp(1.5rem, 4vw, 4.75rem);
+    margin-top: clamp(4rem, 6vw, 6rem);
+    padding-inline: 1rem;
+  }
+
+  .expertise-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    height: 25rem;
+    padding: clamp(2rem, 2.8vw, 2.75rem);
+    border-radius: 1.25rem;
+    background: #38383a;
+    box-shadow: -1.2rem 1.55rem 0 #202023;
+    box-sizing: border-box;
+  }
+
+  .expertise-card-heading {
+    display: grid;
+    grid-template-columns: 4rem minmax(0, 1fr);
+    gap: 1.25rem;
+    align-items: start;
+  }
+
+  .expertise-icon {
+    display: block;
+    width: 4rem;
+    height: 4rem;
+  }
+
+  .expertise-icon svg {
+    width: 100%;
+    height: 100%;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  h3 {
+    margin: .2rem 0 0;
+    font-size: clamp(1.35rem, 1.8vw, 1.75rem);
+    font-weight: 800;
+    line-height: 1.18;
+  }
+
+  p {
+    min-height: 0;
+    margin: 1.6rem 0 0;
+    padding-right: 1.75rem;
+    overflow-y: auto;
+    color: #fff;
+    font-size: clamp(1.05rem, 1.25vw, 1.25rem);
+    line-height: 1.6;
+    scrollbar-color: #252527 transparent;
+    scrollbar-width: thin;
+  }
+
+  p::-webkit-scrollbar {
+    width: 2px;
+  }
+
+  p::-webkit-scrollbar-thumb {
+    background: #252527;
+  }
+
+  @media (max-width: 980px) {
+    .expertise-grid {
+      grid-template-columns: 1fr;
+      max-width: 42rem;
+      margin-inline: auto;
+    }
+
+    .expertise-card {
+      height: auto;
+    }
+
+    p {
+      overflow-y: visible;
+    }
+
+    .expertise-circuit {
+      width: 25rem;
+      opacity: .55;
+    }
+  }
+
+  @media (max-width: 560px) {
+    .expertise-grid {
+      padding-inline: .75rem;
+    }
+
+    .expertise-card {
+      padding: 1.75rem;
+      box-shadow: -.75rem 1rem 0 #202023;
+    }
+
+    .expertise-card-heading {
+      grid-template-columns: 3.25rem minmax(0, 1fr);
+      gap: 1rem;
+    }
+
+    .expertise-icon {
+      width: 3.25rem;
+      height: 3.25rem;
+    }
+
+  }
+</style>

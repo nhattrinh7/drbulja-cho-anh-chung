@@ -1,0 +1,49 @@
+---
+import { decodeSlug, getSection, getTaxonomyTermsWithCacheHint } from "emdash";
+import Base from "@layouts/Base.astro";
+import { loadListing } from "@queries/listing";
+import { loadTerm, loadTermLocaleVariants } from "@queries/term";
+import ServiceArchive from "@site/ServiceArchive.astro";
+import type { ServiceView } from "@site/service-view";
+import { archiveCopyFromSection } from "@site/config/archive-copy";
+import { createDateFormatter, DEFAULT_SITE_LOCALE, resolveSiteLocale, SITE_LOCALES } from "@site/config/locale";
+import { getPresentationCopy } from "@site/config/presentation-copy";
+import { getSiteMessages } from "@site/config/messages";
+import { taxonomyTranslationLocaleLinks } from "@site/config/locale-navigation";
+import { collectionIndexHref, entryHref, termHref, toTermLinks } from "@site/config/url-policy";
+
+const locale = resolveSiteLocale(Astro.currentLocale);
+const formatDate = createDateFormatter(locale,"short");
+const uiCopy = getPresentationCopy(locale).services;
+const messages = getSiteMessages(locale);
+const slug = decodeSlug(Astro.params.slug);
+if (!slug) return new Response(null,{status:404});
+const { term, error:termError, cacheHint:termCacheHint } = await loadTerm("line",slug,{locale});
+if (termError) { console.error(`[lines:${locale}:${slug}]`,termError); return new Response("Unable to load service line",{status:500}); }
+if (!term) return new Response(null,{status:404});
+const cursor = Astro.url.searchParams.get("cursor") || undefined;
+const lineHref = termHref("line",term,locale);
+const [listing,lineResult,archiveSection,termVariantsResult] = await Promise.all([
+  loadListing("services",{locale,where:{line:term.slug},orderBy:{created_at:"asc"},limit:20,cursor,includeTerms:["line","tag"]}),
+  getTaxonomyTermsWithCacheHint("line",{includeCounts:false,locale}),
+  getSection("archive-services"),
+  loadTermLocaleVariants("line",term.translationGroup ?? term.id,SITE_LOCALES),
+]);
+if (listing.error) { console.error(`[lines:${locale}:${slug}]`,listing.error); return new Response("Unable to load service line",{status:500}); }
+if (Astro.cache?.enabled) { Astro.cache.set(termCacheHint); Astro.cache.set(listing.cacheHint); Astro.cache.set(lineResult.cacheHint); for (const hint of termVariantsResult.cacheHints) Astro.cache.set(hint); }
+if (termVariantsResult.error) console.error(`[lines:${locale}:${term.slug}] Failed to resolve term translations:`,termVariantsResult.error);
+const localeLinks=termVariantsResult.error?[]:taxonomyTranslationLocaleLinks("line",termVariantsResult.variants,locale,messages.shell.localeNames);
+const services: ServiceView[] = listing.entries.map((service)=>({
+  title:service.data.title, href:entryHref("services",service,locale), excerpt:service.data.excerpt, image:service.data.featured_image,
+  lines:toTermLinks("line",listing.getTerms("line",service.data.id),locale), tags:toTermLinks("tag",listing.getTerms("tag",service.data.id),locale),
+  date:service.data.publishedAt?formatDate(service.data.publishedAt):service.data.original_date,
+}));
+const lines=lineResult.data.map((line)=>({label:line.label,href:termHref("line",line,locale),current:line.slug===term.slug}));
+const copy=locale === DEFAULT_SITE_LOCALE ? archiveCopyFromSection(archiveSection?.content) : {};
+const firstPageHref=cursor?lineHref:undefined;
+const nextPageHref=listing.nextCursor?`${lineHref}?cursor=${encodeURIComponent(listing.nextCursor)}`:undefined;
+---
+
+<Base title={`${term.label} — ${uiCopy.title}`} description={term.description ?? copy.intro ?? uiCopy.defaultIntro} localeLinksOverride={localeLinks}>
+  <ServiceArchive {locale} title={term.label} intro={term.description ?? copy.intro} meta={copy.meta} {services} {lines} allHref={collectionIndexHref("services",locale)} {firstPageHref} {nextPageHref} />
+</Base>

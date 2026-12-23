@@ -1,0 +1,49 @@
+---
+import { LOCALE_PREFERENCE_COOKIE } from "@site/config/geo-locale";
+import LocalizedWidgetArea from "./LocalizedWidgetArea.astro";
+import { LanguageSwitcher, Navigation } from "@components/navigation";
+import { DEFAULT_SITE_LOCALE } from "@site/config/locale";
+import { getPresentationCopy } from "@site/config/presentation-copy";
+import type { SiteFooterProps } from "./shell-contract";
+interface Props extends SiteFooterProps {}
+const { locale, identity, items: rawItems, widgets: rawWidgets, currentPath, homeHref, contactHref, contactEmail, labels, localeLinks: rawLocaleLinks, menuAvailable = true } = Astro.props;
+const items = rawItems ?? [];
+const localeLinks = rawLocaleLinks ?? [];
+const widgets = rawWidgets ?? [];
+const copy = getPresentationCopy(locale);
+const { siteTitle, siteTagline } = identity;
+const currentYear = new Date().getFullYear();
+const titleParts = siteTitle.trim().split(/\s+/);
+const drWord = "DR";
+const buljaWord = (titleParts.slice(1).join(" ") || siteTitle).toUpperCase();
+const menuWidgets = widgets.filter((widget) => widget.type === "menu");
+const contentWidgets = widgets.filter((widget) => widget.type === "content");
+// Site Settings are global in the current EmDash API. Never present the English
+// global tagline as translated copy on secondary locales.
+const visibleTagline = locale === DEFAULT_SITE_LOCALE ? siteTagline : "";
+---
+<footer class="site-footer" data-footer-menu-state={menuAvailable ? "exact" : "missing"}>
+  <div class="shell footer-main">
+    <div class="footer-identity">
+      <a class="brand" href={homeHref} aria-label={`${siteTitle} — ${labels.home}`}><span class="brand-dr">{drWord}</span><span class="brand-bulja">{buljaWord}</span></a>
+      {visibleTagline && <p>{visibleTagline}</p>}
+      <a class="footer-email" href={`mailto:${contactEmail}`}>{contactEmail} ↗</a>
+    </div>
+    {menuWidgets.length > 0 ? <LocalizedWidgetArea name="footer" widgets={menuWidgets} navigationLabel={labels.footerNavigation} class="footer-menu-widgets" style="display:contents" /> : items.length > 0 && <Navigation items={items} {currentPath} orientation="vertical" label={labels.footerNavigation} class="footer-fallback-nav" />}
+    <div class="footer-col"><strong>{copy.footer.source}</strong><a href="https://drbulja.com/" target="_blank" rel="noopener noreferrer">drbulja.com ↗</a><a href={contactHref}>{copy.footer.contact}</a>{contentWidgets.length > 0 && <span>{siteTitle} · {copy.footer.researchArchive}</span>}</div>
+  </div>
+  <div class="shell footer-base"><span>© {currentYear} {siteTitle.toUpperCase()}</span><span>{copy.footer.independentJournal}</span><a href="#top">{copy.footer.top}</a>{localeLinks.length > 1 && <LanguageSwitcher links={localeLinks} preferenceCookieName={LOCALE_PREFERENCE_COOKIE} label={labels.languageNavigation} class="footer-locale" />}</div>
+</footer>
+<style>
+  .footer-menu-widgets { display:contents; }
+  .footer-menu-widgets :global(.localized-widget-area) { display:contents; }
+  .footer-menu-widgets :global(.widget) { display:flex;flex-direction:column;gap:13px;font-size:13px;align-items:start; }
+  .footer-menu-widgets :global(.widget__title) { color:var(--orange);font:10px var(--mono);letter-spacing:.11em;margin-bottom:12px; }
+  .footer-menu-widgets :global(.widget a) { color:inherit;text-decoration:none;font-size:13px; }
+  .footer-menu-widgets :global(.widget a:hover) { color:var(--orange); }
+  .footer-menu-widgets :global(.navigation-list) { display:flex;flex-direction:column;gap:13px;align-items:start; }
+  .footer-fallback-nav :global(.navigation-list) { display:flex;flex-direction:column;gap:13px;align-items:start; }
+  .footer-fallback-nav :global(a) { color:inherit;text-decoration:none;font-size:13px; }
+  .footer-locale { margin-left:auto; }
+  @media(max-width:760px){ .footer-menu-widgets :global(.widget){gap:10px} }
+</style>

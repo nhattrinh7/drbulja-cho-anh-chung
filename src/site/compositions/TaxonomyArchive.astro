@@ -1,0 +1,45 @@
+---
+import { FieldImage } from "@components/media";
+import type { PostCardDataProps } from "@components/post";
+import type { ProductCardDataProps } from "@components/product";
+import type { SiteLocale } from "@site/config/locale";
+import { getPresentationCopy } from "@site/config/presentation-copy";
+import ArchiveRows from "@site/ArchiveRows.astro";
+import ArchiveHero from "@site/ArchiveHero.astro";
+import type { ServiceView } from "@site/service-view";
+type TaxonomyKind = "category" | "tag" | "type";
+interface NavigationLink {label:string;href:string;current?:boolean}
+interface TaxonomyNavigation {ariaLabel:string;allHref:string;allLabel?:string;links:readonly NavigationLink[]}
+interface SectionPagination {ariaLabel:string;firstHref?:string;nextHref?:string}
+interface PostSection {kind:"posts";items:readonly PostCardDataProps[];pagination?:SectionPagination}
+interface ProductSection {kind:"products";items:readonly ProductCardDataProps[];pagination?:SectionPagination}
+interface ServiceSection {kind:"services";items:readonly ServiceView[];pagination?:SectionPagination}
+type TaxonomySection = PostSection | ProductSection | ServiceSection;
+interface TaxonomyHeaderLabels {kind:string;itemSingular:string;itemPlural:string}
+interface Labels {all:string;posts:string;products:string;services:string;firstPage:string;nextPage:string;category:TaxonomyHeaderLabels;tag:TaxonomyHeaderLabels;type:TaxonomyHeaderLabels}
+interface PostLabels {author:string;published:string;readingTime:string;readingTimeUnit:string;category:string;tags:string}
+interface ProductLabels {type:string;tags:string}
+interface Props {locale:SiteLocale;taxonomy:TaxonomyKind;label:string;sections?:readonly TaxonomySection[];navigation?:TaxonomyNavigation;emptyMessage:string;labels:Labels;postLabels:PostLabels;productLabels:ProductLabels;heroTitle?:string;heroIntro?:string|null;heroMeta?:string|null}
+const {locale,taxonomy,label,sections=[],navigation,emptyMessage,labels,heroTitle,heroIntro,heroMeta}=Astro.props;
+const copy=getPresentationCopy(locale).archive;
+const visibleSections=sections.filter(s=>s.items.length>0||s.pagination?.firstHref||s.pagination?.nextHref);
+const itemCount=visibleSections.reduce((n,s)=>n+s.items.length,0);
+const variant=taxonomy==="category" ? label.toLocaleLowerCase(locale).trim().replace(/\s+/g,"-") : undefined;
+---
+<ArchiveHero {locale} eyebrow={labels[taxonomy].kind} title={heroTitle??label} intro={heroIntro} meta={heroMeta??`${itemCount} ${copy.originalEntries}`} variant={variant} />
+<section class:list={["archive-body",variant&&`archive-body-${variant}`]}>
+  <div class="shell">
+    {navigation&&<nav class="dr-filter-bar" aria-label={navigation.ariaLabel}><a href={navigation.allHref}>{navigation.allLabel??labels.all}</a>{navigation.links.map(link=><a href={link.href} aria-current={link.current?"page":undefined}>{link.label}</a>)}</nav>}
+    <div class="archive-toolbar"><div class="archive-counter"><strong>{itemCount.toString().padStart(2,"0")}</strong><span>{copy.originalTitlesOnPage}</span></div><label class="archive-search-wrap"><span>{copy.filterByTitle}</span><input data-filter-titles type="search" placeholder={copy.searchArchiveTitles} aria-label={copy.filterTitlesAria}/></label></div>
+    {visibleSections.length===0?<p class="empty-state">{emptyMessage}</p>:<div class="dr-taxonomy-groups">{visibleSections.map(section=><section class="dr-taxonomy-group">
+      {taxonomy==="tag"&&<h2 class="dr-taxonomy-group__title">{section.kind==="posts"?labels.posts:section.kind==="products"?labels.products:labels.services}</h2>}
+      {section.kind==="posts"?<ArchiveRows posts={section.items} variant={variant}/>:section.kind==="products"?<div class="product-deck">{section.items.map((p,index)=><a href={p.href} data-title={p.title.toLocaleLowerCase(locale)} class="product-story-card"><div class="product-story-visual">{p.featuredImage?<FieldImage image={p.featuredImage}/>:<span>RF</span>}</div><span class="item-index">{String(index+1).padStart(2,"0")}</span><span class="archive-entry"><strong>{p.title}</strong>{p.excerpt&&<small>{p.excerpt}</small>}</span><span class="item-arrow" aria-hidden="true">↗</span></a>)}</div>:<div class="service-grid">{section.items.map((s,index)=><a href={s.href} data-title={s.title.toLocaleLowerCase(locale)} class="service-tile service-image-tile"><span class="service-number">{String(index+1).padStart(2,"0")}</span><div class="service-original-art">{s.image?<FieldImage image={s.image}/>:<span>RF</span>}</div><strong>{s.title}</strong><span class="service-arrow">↗</span></a>)}</div>}
+      {(section.pagination?.firstHref||section.pagination?.nextHref)&&<nav class="dr-archive-pagination" aria-label={section.pagination.ariaLabel}>{section.pagination.firstHref?<a href={section.pagination.firstHref}>{labels.firstPage}</a>:<span/>}{section.pagination.nextHref&&<a href={section.pagination.nextHref}>{labels.nextPage}</a>}</nav>}
+    </section>)}</div>}
+    <p class="empty-state" data-filter-empty hidden>{copy.noMatchingEntries}</p>
+  </div>
+</section>
+<style>
+.dr-taxonomy-groups{display:grid;gap:clamp(3rem,7vw,7rem)}
+.dr-taxonomy-group__title{margin:0 0 1.4rem;font-size:clamp(2.1rem,4vw,4rem);letter-spacing:-.04em}
+</style>

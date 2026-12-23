@@ -1,0 +1,168 @@
+---
+import { decodeSlug, getEmDashEntry, getSeoMeta } from "emdash";
+import Base from "@layouts/Base.astro";
+import { resolveMediaUrl } from "@components/media";
+import { toPostCardProps } from "@components/post";
+import { loadListing } from "@queries/listing";
+import { loadSiteIdentity } from "@queries/site-identity";
+import PostDetail from "@site/compositions/PostDetail.astro";
+import { createDateFormatter, resolveSiteLocale } from "@site/config/locale";
+import { getSiteMessages } from "@site/config/messages";
+import {
+  collectionIndexHref,
+  entryHref,
+  homeHref,
+  publicHrefPathname, isCanonicalPublicPath,
+  toTermLinks,
+} from "@site/config/url-policy";
+
+const locale = resolveSiteLocale(Astro.currentLocale);
+const messages = getSiteMessages(locale);
+const formatDate = createDateFormatter(locale);
+const slug = decodeSlug(Astro.params.slug);
+if (!slug) return new Response(null, { status: 404 });
+
+const { entry: post, error: postError, cacheHint, fallbackLocale } =
+  await getEmDashEntry("posts", slug, { locale });
+if (postError) {
+  console.error(`[post:${locale}:${slug}] Failed to load post:`, postError);
+  return new Response("Unable to load post", { status: 500 });
+}
+if (!post || fallbackLocale) return new Response(null, { status: 404 });
+if (Astro.cache?.enabled) Astro.cache.set(cacheHint);
+
+const postHref = entryHref("posts", post, locale);
+const canonicalPathname = publicHrefPathname(postHref);
+if (!isCanonicalPublicPath(Astro.originPathname, canonicalPathname)) {
+  return Astro.redirect(`${postHref}${Astro.url.search}`, 308);
+}
+
+const identityResult = await loadSiteIdentity();
+if (Astro.cache?.enabled) Astro.cache.set(identityResult.cacheHint);
+const featuredImageUrl = resolveMediaUrl(post.data.featured_image, Astro.url.origin);
+const seo = getSeoMeta(post, {
+  siteTitle: identityResult.identity.siteTitle,
+  siteUrl: Astro.url.origin,
+  path: canonicalPathname,
+  defaultOgImage: featuredImageUrl,
+});
+const shareUrl = seo.canonical ?? new URL(postHref, Astro.site ?? Astro.url.origin).toString();
+
+const categoryLinks = toTermLinks("category", post.data.terms?.category ?? [], locale);
+const tagLinks = toTermLinks("tag", post.data.terms?.tag ?? [], locale);
+const postsIndexHref = collectionIndexHref("posts", locale);
+const presentation = toPostCardProps(post, {
+  href: postHref,
+  categories: categoryLinks,
+  tags: tagLinks,
+  formatDate,
+});
+// Mirror the original WordPress publication metadata. The D1 seed import
+// timestamp is not the original research publication date.
+const sourcePublished = post.data.original_date ? new Date(post.data.original_date) : null;
+const detailPublishedDate = sourcePublished && !Number.isNaN(sourcePublished.getTime())
+  ? sourcePublished
+  : post.data.publishedAt;
+const detailPublished = detailPublishedDate
+  ? {
+      label: new Intl.DateTimeFormat(locale === "en" ? "en-GB" : locale, {
+        day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Asia/Ho_Chi_Minh",
+      }).format(detailPublishedDate),
+      datetime: detailPublishedDate.toISOString(),
+    }
+  : undefined;
+
+// Match the WordPress archive header: a research post belongs under
+// Researches; a tutorial under Tutorials, etc. The actual taxonomy term
+// supplies the localized label and the canonical category archive URL.
+const primaryCategory = categoryLinks[0];
+const breadcrumbs = [
+  { label: messages.shell.home, href: homeHref(locale) },
+  primaryCategory
+    ? { label: primaryCategory.label, href: primaryCategory.href }
+    : { label: messages.posts.title, href: postsIndexHref },
+  { label: post.data.title, href: postHref },
+];
+
+// Editorial decision: related posts are selected automatically by their primary
+// category. EmDash determines the published/locale-scoped result set; exclude
+// the current entry and use a deterministic newest-first order.
+const relatedCategory = post.data.terms?.category?.[0]?.slug;
+const relatedResult = relatedCategory
+  ? await loadListing("posts", {
+      locale,
+      status: "published",
+      where: { category: relatedCategory },
+      orderBy: { published_at: "desc" },
+      limit: 7,
+      includeTerms: ["category", "tag"],
+    })
+  : null;
+if (relatedResult && !relatedResult.error && Astro.cache?.enabled) {
+  Astro.cache.set(relatedResult.cacheHint);
+}
+if (relatedResult?.error) {
+  console.error(`[related-posts:${locale}:${slug}] Optional related posts unavailable`, relatedResult.error);
+}
+const relatedPosts = relatedResult && !relatedResult.error
+  ? relatedResult.entries
+      .filter((entry) => entry.data.id !== post.data.id && entry.id !== post.id)
+      .slice(0, 3)
+      .map((entry) => toPostCardProps(entry, {
+        href: entryHref("posts", entry, locale),
+        categories: toTermLinks("category", relatedResult.getTerms("category", entry.data.id), locale),
+        tags: toTermLinks("tag", relatedResult.getTerms("tag", entry.data.id), locale),
+        formatDate,
+      }))
+  : [];
+---
+
+<Base
+  legacyDetailStyle
+  title={seo.title}
+  pageTitle={seo.ogTitle}
+  description={seo.description}
+  image={seo.ogImage}
+  canonical={seo.canonical}
+  robots={seo.robots}
+  type="article"
+  publishedTime={post.data.publishedAt?.toISOString() ?? null}
+  modifiedTime={post.data.updatedAt.toISOString()}
+  content={{ collection: "posts", id: post.data.id, slug: post.id }}
+>
+  <PostDetail
+    {locale}
+    title={post.data.title}
+    excerpt={post.data.excerpt}
+    titleEdit={post.edit.title}
+    summaryEdit={post.edit.excerpt}
+    content={post.data.content ?? []}
+    contentEdit={post.edit.content}
+    {breadcrumbs}
+    authors={presentation.authors}
+    published={detailPublished}
+    readingTime={presentation.readingTime}
+    categories={categoryLinks}
+    tags={tagLinks}
+    {relatedPosts}
+    originalUrl={post.data.original_url}
+    documentUrl={resolveMediaUrl(post.data.document)}
+    documentFilename={post.data.document?.filename}
+    {shareUrl}
+    shareLabels={messages.sharing}
+    labels={{
+      breadcrumbs: messages.posts.breadcrumbs,
+      post: messages.posts.title,
+      author: messages.posts.author,
+      published: messages.posts.published,
+      readingTime: messages.posts.readingTime,
+      readingTimeUnit: messages.posts.readingTimeUnit,
+      category: messages.posts.category,
+      tags: messages.posts.tags,
+      inThisPost: messages.posts.inThisPost,
+      tocLabel: messages.posts.tocLabel,
+      latestPosts: messages.posts.latestPosts,
+      downloadHere: messages.posts.downloadHere,
+    }}
+  />
+</Base>

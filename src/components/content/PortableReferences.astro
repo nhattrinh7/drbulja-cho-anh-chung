@@ -1,0 +1,318 @@
+---
+// Progressive enhancement for numeric Portable Text references such as [1], [2]
+// and ranges such as [4-5]. The CMS content remains untouched: IDs and links are
+// created only in the public DOM after render.
+---
+
+<script>
+  const ROOT_SELECTOR = "[data-portable-references]";
+  const REFERENCE_BLOCK_SELECTOR = "p, li, blockquote";
+  const LEADING_MARKER = /^\s*\[(\d{1,3})\]/;
+  const EXACT_MARKER = /^\s*\[(\d{1,3})(?:\s*[-–]\s*(\d{1,3}))?\]\s*$/;
+  const INLINE_MARKER = /\[(\d{1,3})(?:\s*[-–]\s*(\d{1,3}))?\]/g;
+  const SKIP_TEXT_SELECTOR = [
+    "a",
+    "pre",
+    "code",
+    "script",
+    "style",
+    ".katex",
+    ".math-display-source",
+    "[data-portable-reference-target]",
+    "[data-portable-reference-ignore]",
+  ].join(",");
+
+  type ReferenceTargets = Map<string, HTMLSpanElement>;
+  type ReferenceCandidateBlocks = Map<string, Element>;
+
+  function normalizedText(element: Node): string {
+    return String(element.textContent ?? "").replaceAll("\u00a0", " ").trim();
+  }
+
+  function isBefore(source: Node, target: Node): boolean {
+    return Boolean(source.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING);
+  }
+
+  function markerLabel(start: string, end?: string): string {
+    return end ? `Jump to references ${start} through ${end}` : `Jump to reference ${start}`;
+  }
+
+  function targetForMarker(targets: ReferenceTargets, start: string): HTMLSpanElement | null {
+    return targets.get(start) ?? null;
+  }
+
+  function makeReferenceLink(
+    markerText: string,
+    start: string,
+    end: string | undefined,
+    target: HTMLSpanElement,
+  ): HTMLAnchorElement {
+    const link = document.createElement("a");
+    link.href = `#${target.id}`;
+    link.className = "portable-reference-link";
+    link.dataset.portableReferenceSource = start;
+    if (end) link.dataset.portableReferenceRangeEnd = end;
+    link.setAttribute("aria-label", markerLabel(start, end));
+    link.textContent = markerText;
+    return link;
+  }
+
+  function collectReferenceCandidateBlocks(root: HTMLElement): ReferenceCandidateBlocks {
+    const chosenBlockByNumber: ReferenceCandidateBlocks = new Map();
+
+    for (const block of Array.from(root.querySelectorAll(REFERENCE_BLOCK_SELECTOR))) {
+      if (block.closest("pre, code, .math-display-source, [data-portable-reference-ignore]")) continue;
+      const text = normalizedText(block);
+      if (!LEADING_MARKER.test(text)) continue;
+
+      INLINE_MARKER.lastIndex = 0;
+      let match: RegExpExecArray | null;
+      while ((match = INLINE_MARKER.exec(text)) !== null) {
+        // A bibliography/reference paragraph often contains several references in
+        // one Portable Text block. Every [n] inside a block that itself begins with
+        // a reference marker is therefore a valid target candidate. Keeping the
+        // last candidate block for each n avoids earlier body paragraphs that may
+        // coincidentally begin with [n].
+        chosenBlockByNumber.set(match[1], block);
+      }
+    }
+
+    return chosenBlockByNumber;
+  }
+
+  function installMarkerTargets(root: HTMLElement, groupIndex: number): ReferenceTargets {
+    const chosenBlockByNumber = collectReferenceCandidateBlocks(root);
+    const numbersByBlock = new Map<Element, Set<string>>();
+
+    for (const [number, block] of chosenBlockByNumber) {
+      const bucket = numbersByBlock.get(block) ?? new Set<string>();
+      bucket.add(number);
+      numbersByBlock.set(block, bucket);
+    }
+
+    const targets: ReferenceTargets = new Map();
+
+    for (const [block, wantedNumbers] of numbersByBlock) {
+      const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, {
+        acceptNode(node: Node): number {
+          const value = node.nodeValue ?? "";
+          if (!value.includes("[")) return NodeFilter.FILTER_REJECT;
+          const parent = node.parentElement;
+          if (!parent || parent.closest("pre, code, script, style, .katex, .math-display-source, [data-portable-reference-ignore]")) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          return NodeFilter.FILTER_ACCEPT;
+        },
+      });
+
+      const textNodes: Text[] = [];
+      while (walker.nextNode()) {
+        if (walker.currentNode instanceof Text) textNodes.push(walker.currentNode);
+      }
+
+      for (const textNode of textNodes) {
+        const value = textNode.nodeValue ?? "";
+        INLINE_MARKER.lastIndex = 0;
+        let match: RegExpExecArray | null;
+        let cursor = 0;
+        let changed = false;
+        const fragment = document.createDocumentFragment();
+
+        while ((match = INLINE_MARKER.exec(value)) !== null) {
+          const markerText = match[0];
+          const start = match[1];
+          if (!wantedNumbers.has(start) || targets.has(start)) continue;
+
+          changed = true;
+          fragment.append(value.slice(cursor, match.index));
+
+          const target = document.createElement("span");
+          target.id = `pt-ref-${groupIndex}-${start}`;
+          target.className = "portable-reference-target";
+          target.dataset.portableReferenceTarget = start;
+          target.setAttribute("tabindex", "-1");
+          target.textContent = markerText;
+          fragment.append(target);
+          targets.set(start, target);
+
+          cursor = match.index + markerText.length;
+        }
+
+        if (!changed) continue;
+        fragment.append(value.slice(cursor));
+        textNode.parentNode?.replaceChild(fragment, textNode);
+      }
+    }
+
+    return targets;
+  }
+
+  function normalizeExistingLinks(root: HTMLElement, targets: ReferenceTargets): void {
+    for (const link of Array.from(root.querySelectorAll<HTMLAnchorElement>("a[href]"))) {
+      const match = normalizedText(link).match(EXACT_MARKER);
+      if (!match) continue;
+      const [, start, end] = match;
+      const target = targetForMarker(targets, start);
+      if (!target || !isBefore(link, target)) continue;
+
+      // Repair imported WordPress anchors such as #_ftn1/#_ftnref1 and malformed
+      // citation URLs, while preserving the editor-authored marker text.
+      link.href = `#${target.id}`;
+      link.classList.add("portable-reference-link");
+      link.dataset.portableReferenceSource = start;
+      if (end) link.dataset.portableReferenceRangeEnd = end;
+      link.setAttribute("aria-label", markerLabel(start, end));
+    }
+  }
+
+  function linkPlainTextMarkers(root: HTMLElement, targets: ReferenceTargets): void {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode(node: Node): number {
+        const value = node.nodeValue ?? "";
+        if (!value.includes("[")) return NodeFilter.FILTER_REJECT;
+        const parent = node.parentElement;
+        if (!parent || parent.closest(SKIP_TEXT_SELECTOR)) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    });
+
+    const textNodes: Text[] = [];
+    while (walker.nextNode()) {
+      if (walker.currentNode instanceof Text) textNodes.push(walker.currentNode);
+    }
+
+    for (const textNode of textNodes) {
+      const value = textNode.nodeValue ?? "";
+      INLINE_MARKER.lastIndex = 0;
+      let match: RegExpExecArray | null;
+      let cursor = 0;
+      let changed = false;
+      const fragment = document.createDocumentFragment();
+
+      while ((match = INLINE_MARKER.exec(value)) !== null) {
+        const markerText = match[0];
+        const start = match[1];
+        const end = match[2];
+        const target = targetForMarker(targets, start);
+        if (!target || !isBefore(textNode, target)) continue;
+
+        changed = true;
+        fragment.append(value.slice(cursor, match.index));
+        fragment.append(makeReferenceLink(markerText, start, end, target));
+        cursor = match.index + markerText.length;
+      }
+
+      if (!changed) continue;
+      fragment.append(value.slice(cursor));
+      textNode.parentNode?.replaceChild(fragment, textNode);
+    }
+  }
+
+  function installClickFallback(root: HTMLElement): void {
+    if (root.dataset.portableReferenceClicks === "true") return;
+
+    root.addEventListener("click", (event: MouseEvent) => {
+      const origin = event.target;
+      if (!(origin instanceof Element)) return;
+      const link = origin.closest("a.portable-reference-link");
+      if (!(link instanceof HTMLAnchorElement) || !root.contains(link)) return;
+
+      const href = link.getAttribute("href") ?? "";
+      if (!href.startsWith("#pt-ref-")) return;
+      const id = href.slice(1);
+      const target = document.getElementById(id);
+      if (!(target instanceof HTMLElement) || !root.contains(target)) return;
+
+      event.preventDefault();
+      const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      target.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+      target.focus({ preventScroll: true });
+
+      // Keep normal anchor semantics (deep-linkable URL + :target styling) without
+      // relying on the browser's native scroll timing.
+      if (window.location.hash !== `#${id}`) history.pushState(null, "", `#${id}`);
+      target.classList.remove("portable-reference-target--flash");
+      requestAnimationFrame(() => target.classList.add("portable-reference-target--flash"));
+      window.setTimeout(() => target.classList.remove("portable-reference-target--flash"), 1500);
+    });
+
+    root.dataset.portableReferenceClicks = "true";
+  }
+
+  function initPortableReferences(): void {
+    const roots = Array.from(document.querySelectorAll<HTMLElement>(ROOT_SELECTOR));
+
+    roots.forEach((root, groupIndex) => {
+      if (root.dataset.portableReferencesReady === "true") return;
+
+      const targets = installMarkerTargets(root, groupIndex);
+      if (targets.size > 0) {
+        normalizeExistingLinks(root, targets);
+        linkPlainTextMarkers(root, targets);
+        installClickFallback(root);
+      }
+
+      root.dataset.portableReferencesReady = "true";
+    });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initPortableReferences, { once: true });
+  } else {
+    initPortableReferences();
+  }
+
+  document.addEventListener("astro:page-load", initPortableReferences);
+</script>
+
+<style is:global>
+  @layer components {
+    .public-site-root [data-portable-references] .portable-reference-link {
+      display: inline;
+      color: inherit;
+      font-variant-numeric: tabular-nums;
+      font-weight: 650;
+      text-decoration-color: var(--dr-orange);
+      text-decoration-thickness: 1px;
+      text-underline-offset: 3px;
+      cursor: pointer;
+    }
+
+    .public-site-root [data-portable-references] .portable-reference-link:hover,
+    .public-site-root [data-portable-references] .portable-reference-link:focus-visible {
+      color: #9b6426;
+      text-decoration-thickness: 2px;
+    }
+
+    .public-site-root [data-portable-references] .portable-reference-target {
+      scroll-margin-top: calc(var(--nav-height, 72px) + 24px);
+      border-radius: 3px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .public-site-root [data-portable-references] .portable-reference-target:target,
+    .public-site-root [data-portable-references] .portable-reference-target--flash {
+      animation: portable-reference-target-flash 1.4s ease-out;
+    }
+
+    @keyframes portable-reference-target-flash {
+      0% {
+        background: color-mix(in srgb, var(--dr-orange) 28%, transparent);
+        box-shadow: 0 0 0 4px color-mix(in srgb, var(--dr-orange) 16%, transparent);
+      }
+      100% {
+        background: transparent;
+        box-shadow: 0 0 0 0 transparent;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .public-site-root [data-portable-references] .portable-reference-target:target,
+      .public-site-root [data-portable-references] .portable-reference-target--flash {
+        animation: none;
+        outline: 2px solid color-mix(in srgb, var(--dr-orange) 55%, transparent);
+        outline-offset: 3px;
+      }
+    }
+  }
+</style>

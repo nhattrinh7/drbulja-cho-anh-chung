@@ -1,0 +1,97 @@
+---
+import type { HTMLAttributes } from "astro/types";
+import type { PageLayoutBlock } from "../../../emdash-env";
+import { FieldImage } from "@components/media";
+import { Prose } from "@components/content";
+import type { SiteLocale } from "@site/config/locale";
+import { getSiteMessages } from "@site/config/messages";
+
+interface Props {
+  layout?: readonly PageLayoutBlock[];
+  layoutEdit?: HTMLAttributes<"div">;
+  locale: SiteLocale;
+  homeHref: string;
+  pageTitle: string;
+  hrefs?: Readonly<Record<string, string>>;
+}
+const { layout = [], layoutEdit = {}, locale, homeHref, pageTitle, hrefs = {} } = Astro.props;
+const messages = getSiteMessages(locale);
+const hero = layout.find((b)=>b._type === "profile_hero");
+const profile = layout.find((b)=>b._type === "legal_content");
+const timeline = layout.find((b)=>b._type === "timeline");
+const education = layout.find((b)=>b._type === "education_grid");
+const hrefFor = (href: string) => hrefs[href] ?? href;
+const aboutTitle = hero?.title || pageTitle;
+const hasLongAboutTitle = aboutTitle.trim().length > 32;
+---
+<div class="scientific-about-page" {...layoutEdit}>
+  <section class="about-profile" id="top" aria-labelledby="about-title">
+    <div class="profile-orbit" aria-hidden="true"></div>
+    <div class="shell">
+      <nav class="breadcrumb" aria-label={messages.pages.breadcrumbs}>
+        <a href={homeHref}>{messages.shell.home}</a><span aria-hidden="true">/</span><span>{pageTitle}</span>
+      </nav>
+      <div class="profile-layout">
+        <div class="profile-text-panel" id="profile-text-panel" role="region" aria-label={pageTitle} tabindex="0">
+          <div class="profile-content">
+            {(hero?.summary || hero?.eyebrow) && <p class="kicker about-kicker"><span class="kicker-line" aria-hidden="true"></span>{hero?.summary || hero?.eyebrow}</p>}
+            <h1 id="about-title" class:list={["about-title", hasLongAboutTitle && "is-long"]}>{aboutTitle}</h1>
+            {hero?.role && <p class="profile-strapline">{hero.role}</p>}
+            {hero?.subtitle && <p class="profile-opening">{hero.subtitle}</p>}
+          </div>
+          {profile && (
+            <div class="profile-professional">
+              <div class="professional-profile" id="professional-profile">
+                {profile.heading && <div class="professional-profile-heading"><span>{profile.heading}</span><i aria-hidden="true"></i></div>}
+                <div class="scientific-profile-prose"><Prose content={profile.body} scale="base" /></div>
+              </div>
+              {hero?.primary_cta_url && hero.primary_cta_label && <a class="profile-next-link" href={hrefFor(hero.primary_cta_url)}>{hero.primary_cta_label}</a>}
+            </div>
+          )}
+        </div>
+        <aside class="profile-portrait" aria-label="Dr Senad Bulja">
+          <div class="portrait-sticky">
+            <figure class="profile-figure">
+              {hero?.image
+                ? <FieldImage image={hero.image} alt="Dr Senad Bulja" priority />
+                : <img src="/scientific-redesign/pages/about/images/dr-bulja-avatar-original.jpg" width="555" height="684" alt="Dr Senad Bulja" />}
+            </figure>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  {timeline && <section class="chronology-section" id="career" aria-labelledby="chronology-title"><div class="shell">
+    <div class="chronology-heading"><div>{timeline.eyebrow && <p class="chronology-eyebrow"><span class="chronology-dash"></span>{timeline.eyebrow}</p>}<h2 id="chronology-title">{timeline.heading}</h2></div>{timeline.intro && <p>{timeline.intro}</p>}</div>
+    <ol class="chronology-list">{(timeline.items ?? []).map((item,index)=><li class="chronology-entry"><div class="chronology-index"><span class="chronology-date">{item.period}</span><span class="chronology-number" aria-hidden="true">{String(index+1).padStart(2,"0")}</span></div><div class="chronology-details"><div class="chronology-name-row"><h3>{item.title}</h3>{item.subtitle && <span class="chronology-place">{item.subtitle}</span>}</div>{item.description && <p class="chronology-desc">{item.description}</p>}</div></li>)}</ol>
+  </div></section>}
+
+  {education && <section class="education-section" id="education" aria-labelledby="education-title"><div class="shell education-layout">
+    <div class="education-heading">{education.eyebrow && <p class="kicker"><span class="kicker-line" aria-hidden="true"></span>{education.eyebrow}</p>}<h2 id="education-title">{education.heading}</h2></div>
+    <div class="education-entries">{(education.items ?? []).map((item)=><article class:list={["education-entry", (item.period ?? "").toLowerCase().includes("language") && "is-language-entry"]}><span class="education-year">{item.period}</span><div>{item.institution && <span class="education-degree">{item.institution}</span>}<strong>{item.title}</strong>{item.note && <p>{item.note}</p>}</div><span class="education-arrow" aria-hidden="true">↗</span></article>)}</div>
+  </div></section>}
+
+
+</div>
+
+<script>
+  const syncAboutProfileHeight = () => {
+    const panel = document.querySelector<HTMLElement>("#profile-text-panel");
+    const image = document.querySelector<HTMLImageElement>(".scientific-about-page .profile-figure img");
+    if (!panel || !image) return;
+    const sync = () => {
+      if (window.matchMedia("(max-width: 900px)").matches) {
+        panel.style.removeProperty("--profile-image-height");
+        return;
+      }
+      const height = image.getBoundingClientRect().height;
+      if (height > 0) panel.style.setProperty("--profile-image-height", `${Math.round(height)}px`);
+    };
+    if (!image.complete) image.addEventListener("load", sync, { once: true });
+    sync();
+    window.addEventListener("resize", sync, { passive: true });
+  };
+  syncAboutProfileHeight();
+  document.addEventListener("astro:page-load", syncAboutProfileHeight);
+</script>

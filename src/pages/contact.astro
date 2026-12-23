@@ -1,0 +1,12 @@
+---
+import Base from "@layouts/Base.astro";
+import ArchiveHero from "@site/ArchiveHero.astro";
+import { resolveSiteLocale } from "@site/config/locale";
+import { getPresentationCopy } from "@site/config/presentation-copy";
+
+const locale = resolveSiteLocale(Astro.currentLocale);
+const copy = getPresentationCopy(locale).contact;
+---
+<Base title={copy.title} description={copy.description}>
+  <ArchiveHero {locale} eyebrow={copy.eyebrow} title={copy.title} intro={copy.description} meta={copy.meta} artLabel={copy.artLabel} />
+</Base>

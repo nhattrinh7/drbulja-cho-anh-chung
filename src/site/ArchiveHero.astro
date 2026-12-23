@@ -1,0 +1,35 @@
+---
+import type { SiteLocale } from "@site/config/locale";
+import { getPresentationCopy } from "@site/config/presentation-copy";
+interface Props { locale: SiteLocale; eyebrow?: string | null; title: string; intro?: string | null; meta?: string | null; artLabel?: string | null; variant?: string }
+const { locale, eyebrow, title, intro, meta, artLabel, variant } = Astro.props;
+const copy = getPresentationCopy(locale).archive;
+
+const archiveHeroImages: Record<string, { src: string }> = {
+  researches: { src: '/images/archive-heroes/research.jpg' },
+  workshops: { src: '/images/archive-heroes/workshop.png' },
+  patents: { src: '/images/archive-heroes/patent.jpg' },
+  products: { src: '/images/archive-heroes/product.jpg' },
+  tutorials: { src: '/images/archive-heroes/tutorial.jpg' },
+  solutions: { src: '/images/archive-heroes/solution.png' }
+};
+const heroImage = variant ? archiveHeroImages[variant] : undefined;
+---
+<section class:list={['archive-hero', heroImage && 'archive-hero--media', variant && `archive-hero-${variant}`]}>
+  {heroImage && (
+    <figure class="archive-hero-image">
+      <img src={heroImage.src} alt={`${title} — ${copy.archive.toLocaleLowerCase(locale)}`} loading="eager" decoding="async" fetchpriority="high" />
+    </figure>
+  )}
+  <div class="shell archive-hero-inner">
+    <div class="archive-hero-copy">
+      {eyebrow && <div class="eyebrow"><span>{copy.archive}</span>{eyebrow}</div>}
+      <h1>{title}<span class="title-dot">.</span></h1>
+      {intro && <p>{intro}</p>}
+      {meta && <div class="archive-meta"><span>{meta}</span><span>{copy.spectrum}</span></div>}
+    </div>
+    {!heroImage && (
+      <div class="archive-art" aria-hidden="true"><span class="archive-emblem">{title.charAt(0).toUpperCase()}</span><span>{artLabel ?? copy.journal}</span></div>
+    )}
+  </div>
+</section>

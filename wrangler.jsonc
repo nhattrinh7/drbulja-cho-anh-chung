@@ -1,0 +1,58 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "drbulja",
+	"main": "./src/worker.ts",
+	"compatibility_date": "2026-02-24",
+	"compatibility_flags": [
+		"nodejs_compat"
+	],
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "drbulja",
+			"migrations_dir": "../../migrations",
+			"database_id": "65045ca6-bdd2-471c-a8c8-e8e850f152a8",
+		},
+	],
+	"r2_buckets": [
+		{
+			"binding": "MEDIA",
+			"bucket_name": "drbulja",
+		},
+	],
+	"ai": {
+		"binding": "AI",
+		"remote": true
+	},
+	// Sandboxed plugins require Worker Loader, available on Workers paid plans.
+	"worker_loaders": [
+		{
+			"binding": "LOADER"
+		}
+	],
+	"send_email": [
+    {
+      "name": "CONTACT_EMAIL", //chính là tên binding
+      "destination_address": "trinhminhnhat3107@gmail.com",
+      "remote": true // đặt true là cần thiết khi dev local vì code chạy local nhưng giúp gmail nhận email thật
+    }
+  ],
+	"triggers": {
+		"crons": [
+			"*/5 * * * *",
+			"2-57/5 * * * *"
+		]
+	},
+	"vars": {
+		// Set true temporarily for initial KG backfill; restore false afterwards.
+		"KG_BACKFILL_MODE": "true",
+		"EMDASH_SITE_URL": "https://drbulja.trinhminhnhatym.workers.dev",
+		"TURNSTILE_SITE_KEY": "0x4AAAAAAF62DqLHT5QlcKOn",
+    "TURNSTILE_HOSTNAMES": "drbulja.trinhminhnhatym.workers.dev"
+	},
+	"secrets": {
+    "required": [
+      "TURNSTILE_SECRET"
+    ]
+  }
+}

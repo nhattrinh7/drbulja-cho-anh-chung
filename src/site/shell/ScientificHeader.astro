@@ -1,0 +1,117 @@
+---
+import { LOCALE_PREFERENCE_COOKIE } from "@site/config/geo-locale";
+import { LanguageSwitcher } from "@components/navigation";
+import type { SiteHeaderProps } from "./shell-contract";
+import { getPresentationCopy } from "@site/config/presentation-copy";
+
+interface Props extends SiteHeaderProps {}
+const {
+  locale, identity, items: rawItems, currentPath = "/", homeHref, contactHref, searchHref,
+  labels, localeLinks: rawLocaleLinks,
+  menuAvailable = true, menuSupplementedCount = 0, menuCmsCount = 0,
+} = Astro.props;
+const items = rawItems ?? [];
+const localeLinks = rawLocaleLinks ?? [];
+const contactLabel = getPresentationCopy(locale).header.contactCta.replace(/↗/g, "").trim();
+const siteTitle = identity.siteTitle || "Dr Bulja";
+const normalized = (value: string) => {
+  try { return new URL(value, "https://local.invalid").pathname.replace(/\/$/, "") || "/"; }
+  catch { return value.replace(/\/$/, "") || "/"; }
+};
+const activePath = normalized(currentPath);
+---
+<header class="db-header" data-scientific-header data-primary-menu-state={!menuAvailable ? "seed-fallback" : menuSupplementedCount > 0 ? "cms-supplemented" : "cms-exact"} data-primary-menu-cms-count={menuCmsCount} data-primary-menu-supplemented-count={menuSupplementedCount}>
+  <div class="db-header__inner">
+    <a class="db-header__logo" href={homeHref} aria-label={`${siteTitle} ${labels.home}`}><span>DR</span><span>BULJA</span><span>.</span></a>
+    {items.length > 0 && <nav class="db-header__nav" aria-label={labels.primaryNavigation} data-scientific-desktop-nav>
+      {items.map(item => {
+        const active = item.current === true || normalized(item.url) === activePath;
+        return <a href={item.url} target={item.target ?? undefined} rel={item.target === "_blank" ? "noopener noreferrer" : undefined} aria-current={active ? "page" : undefined}>{item.label}</a>;
+      })}
+    </nav>}
+    <div class="db-header__tools">
+      <a class="db-header__search" href={searchHref} aria-label={labels.searchPlaceholder} title={labels.searchPlaceholder}><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.6"/><path d="m15.5 15.5 5 5"/></svg></a>
+      {localeLinks.length > 1 && <LanguageSwitcher links={localeLinks} preferenceCookieName={LOCALE_PREFERENCE_COOKIE} label={labels.languageNavigation} class="db-header__language" />}
+      <a class="db-header__contact" href={contactHref}>{contactLabel} <span aria-hidden="true">↗</span></a>
+      <button class="db-header__toggle" type="button" aria-expanded="false" aria-controls="db-mobile-nav" aria-label={labels.openMenu} data-scientific-menu-toggle><span></span><span></span><span></span></button>
+    </div>
+  </div>
+  <nav class="db-header__mobile" id="db-mobile-nav" aria-label={labels.primaryNavigation} hidden data-scientific-mobile-nav>
+    {items.map(item => <a href={item.url} aria-current={item.current || normalized(item.url) === activePath ? "page" : undefined}>{item.label}</a>)}
+  </nav>
+</header>
+
+<script>
+  function initDrBuljaHeader() {
+    const header = document.querySelector<HTMLElement>("[data-scientific-header]");
+    if (!header || header.dataset.ready === "true") return;
+    header.dataset.ready = "true";
+    const toggle = header.querySelector<HTMLButtonElement>("[data-scientific-menu-toggle]");
+    const nav = header.querySelector<HTMLElement>("[data-scientific-mobile-nav]");
+    if (!toggle || !nav) return;
+    const close = () => { nav.hidden = true; toggle.setAttribute("aria-expanded", "false"); };
+    toggle.addEventListener("click", () => {
+      const open = nav.hidden !== false;
+      nav.hidden = !open;
+      toggle.setAttribute("aria-expanded", String(open));
+    });
+    nav.addEventListener("click", e => { if ((e.target as Element).closest("a")) close(); });
+    document.addEventListener("click", e => { if (!header.contains(e.target as Node)) close(); });
+    window.addEventListener("resize", () => { if (window.innerWidth > 1450) close(); }, { passive:true });
+  }
+  initDrBuljaHeader();
+  document.addEventListener("astro:page-load", initDrBuljaHeader);
+</script>
+
+<style is:global>
+  /* This header is a standalone shell, not a reuse of any page-demo header classes.
+     A single CSS owner prevents nine static demo stylesheets from fighting its layout. */
+  .public-site-root .db-header, .public-site-root .db-header * { box-sizing:border-box; }
+  .public-site-root .db-header { position:sticky;top:0;z-index:150;background:#0c0d0e;color:#f6f4f0;border-bottom:1px solid #2b2c2d;font-family:Inter,Arial,Helvetica,sans-serif;isolation:isolate; }
+  .public-site-root .db-header__inner { display:flex;align-items:center;gap:clamp(14px,1.6vw,28px);width:min(calc(100% - 48px),1540px);margin-inline:auto;min-height:80px; }
+  .public-site-root .db-header a {text-decoration:none;}
+  .public-site-root .db-header__logo {flex:none;display:inline-flex;align-items:baseline;font-size:clamp(27px,2vw,36px);font-weight:900;letter-spacing:-.074em;line-height:1;white-space:nowrap;color:#fff;}
+  .public-site-root .db-header__logo span:nth-child(n+2) {color:#f7a44b;}
+  .public-site-root .db-header__nav {display:flex;align-items:center;justify-content:flex-end;gap:clamp(12px,1.15vw,23px);margin-inline-start:auto;flex:1 1 auto;min-width:0;}
+  .public-site-root .db-header__nav a {display:inline-flex;align-items:center;position:relative;white-space:nowrap;min-height:76px;font-size:12px;font-weight:750;color:#f0efed;}
+  .public-site-root .db-header__nav a:hover,.public-site-root .db-header__nav a[aria-current="page"] {color:#f7a44b;}
+  .public-site-root .db-header__nav a[aria-current="page"]::after {content:"";position:absolute;bottom:15px;left:0;right:0;height:2px;background:#f7a44b;}
+  .public-site-root .db-header__tools {display:flex;align-items:center;gap:10px;flex:none;margin-inline-start:clamp(7px,1.3vw,23px);}
+  .public-site-root .db-header__search {display:grid;place-items:center;width:42px;height:43px;background:#f7a44b;color:#13100e;flex:none;}
+  .public-site-root .db-header__search svg {width:19px;height:19px;stroke:currentColor;stroke-width:1.7;}
+  .public-site-root .db-header__contact {display:inline-flex;gap:20px;align-items:center;justify-content:space-between;min-height:45px;padding:0 17px;background:#f7a44b;color:#16110b;font-size:11px;font-weight:850;text-transform:uppercase;white-space:nowrap;letter-spacing:.015em;}
+  .public-site-root .db-header__contact:hover,.public-site-root .db-header__search:hover {background:#ffbd6e;}
+  .public-site-root .db-header__contact span {font-size:16px;}
+  .public-site-root .db-header .db-header__language {display:block;flex:none;}
+  .public-site-root .db-header .db-header__language .language-switcher__trigger {display:flex;align-items:center;gap:8px;min-width:108px;min-height:43px;max-width:143px;padding:0 12px;border:1px solid #414141;background:#0b0c0d;color:#f3f1ed;font-size:12px;}
+  .public-site-root .db-header .db-header__language .language-switcher__list {z-index:999;}
+  .public-site-root .db-header__toggle {display:none;flex:none;align-items:center;justify-content:center;flex-direction:column;gap:5px;width:42px;height:43px;background:transparent;border:1px solid #69635c;color:#fff;cursor:pointer;}
+  .public-site-root .db-header__toggle span {display:block;width:19px;height:2px;background:currentColor;}
+  .public-site-root .db-header__mobile[hidden] {display:none!important;}
+  .public-site-root .db-header__mobile {display:none;}
+  @media (max-width:1450px) {
+    .public-site-root .db-header__inner {min-height:73px;}
+    .public-site-root .db-header__nav {display:none;}
+    .public-site-root .db-header__tools {margin-inline-start:auto;}
+    .public-site-root .db-header__toggle {display:flex;}
+    .public-site-root .db-header__mobile:not([hidden]) {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 20px;padding:8px max(24px,calc((100vw - 1250px) / 2)) 22px;border-top:1px solid #303030;background:#0e1011;}
+    .public-site-root .db-header__mobile a {padding:13px 0;border-bottom:1px solid #363636;font-size:13px;color:#eee;}
+    .public-site-root .db-header__mobile a[aria-current="page"] {color:#f7a44b;}
+  }
+  @media (max-width:720px) {
+    .public-site-root .db-header__inner {width:calc(100% - 32px);min-height:66px;gap:7px;}
+    .public-site-root .db-header__logo {font-size:clamp(21px,5vw,29px);}
+    .public-site-root .db-header__tools {gap:7px;}
+    .public-site-root .db-header__search {width:36px;height:37px;}
+    .public-site-root .db-header .db-header__language .language-switcher__trigger {min-height:37px;min-width:0;max-width:95px;padding:0 7px;gap:5px;font-size:10px;}
+    .public-site-root .db-header__contact {min-height:37px;padding:0 10px;gap:7px;font-size:10px;}
+    .public-site-root .db-header__toggle {width:36px;height:37px;}
+    .public-site-root .db-header__mobile:not([hidden]) {grid-template-columns:repeat(2,minmax(0,1fr));padding:10px 16px 20px;}
+  }
+  @media (max-width:485px) {
+    .public-site-root .db-header__contact {font-size:0;padding:0 10px;}
+    .public-site-root .db-header__contact span {font-size:18px;}
+    .public-site-root .db-header .db-header__language .language-switcher__current {max-width:43px;}
+  }
+  .public-site-root .db-header :focus-visible {outline:2px solid #ffb45e;outline-offset:2px;}
+</style>

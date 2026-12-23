@@ -1,0 +1,65 @@
+---
+import { FieldImage } from "@components/media";
+import type { HTMLAttributes } from "astro/types";
+import type { MediaValue, PortableTextBlock } from "emdash";
+import type { PageLayoutBlock } from "../../../emdash-env";
+import { ContentHeader, Prose } from "@components/content";
+import { Breadcrumbs, type BreadcrumbItemData } from "@components/navigation";
+import { Container, Section, Stack } from "@structure";
+import DrBuljaBlocks from "@site/DrBuljaBlocks.astro";
+import type { SiteLocale } from "@site/config/locale";
+
+type PageDetailVariant = "default" | "landing";
+interface Labels { breadcrumbs: string; inThisPage: string; tocLabel: string; }
+interface Props {
+  title: string;
+  excerpt?: string | null;
+  titleEdit?: HTMLAttributes<"h1">;
+  summaryEdit?: HTMLAttributes<"p">;
+  featuredImage?: MediaValue | string | null;
+  featuredImageEdit?: HTMLAttributes<"div">;
+  content?: PortableTextBlock[];
+  contentEdit?: HTMLAttributes<"div">;
+  layout?: readonly PageLayoutBlock[];
+  layoutEdit?: HTMLAttributes<"div">;
+  variant?: PageDetailVariant;
+  breadcrumbs?: readonly BreadcrumbItemData[];
+  labels: Labels;
+  locale: SiteLocale;
+}
+const {
+  title, excerpt, titleEdit = {}, summaryEdit = {}, featuredImage, featuredImageEdit = {},
+  content = [], contentEdit = {}, layout = [], layoutEdit = {}, breadcrumbs = [], labels, locale,
+} = Astro.props;
+const hasLayout = layout.length > 0;
+const hasContent = content.length > 0;
+const isAboutLayout = layout.some((block) => block._type === "timeline") && layout.some((block) => block._type === "education_grid");
+---
+
+<article class="page-detail">
+  {hasLayout ? (
+    <div {...layoutEdit}><DrBuljaBlocks blocks={layout} {locale} variant={isAboutLayout ? "about" : "default"} /></div>
+  ) : (
+    <Section space="md" class="page-head">
+      <Container width="content">
+        <Stack gap="md">
+          {breadcrumbs.length > 0 && <Breadcrumbs label={labels.breadcrumbs} items={breadcrumbs} />}
+          <ContentHeader {title} summary={excerpt} {titleEdit} {summaryEdit} />
+          {featuredImage && <div class="page-featured" {...featuredImageEdit}><FieldImage image={featuredImage} /></div>}
+        </Stack>
+      </Container>
+    </Section>
+  )}
+
+  {hasContent && (
+    <Section space="lg" class="page-longform"><Container width="content"><Prose content={content} scale="large" {...contentEdit} /></Container></Section>
+  )}
+</article>
+
+<style>
+  .page-head { color: var(--dr-white); background: var(--dr-black); border-bottom: 1px solid #35302e; }
+  .page-head :global(.content-header) { --content-header-title-size: clamp(3rem,6vw,5.5rem); --content-header-summary-size: var(--font-size-xl); }
+  .page-featured { margin-top: 1rem; overflow: hidden; background: #181617; }
+  .page-featured :global(img) { display: block; width: 100%; max-height: 42rem; object-fit: cover; }
+  .page-longform { background: var(--dr-paper); }
+</style>

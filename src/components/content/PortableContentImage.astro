@@ -1,0 +1,100 @@
+---
+/**
+ * Robust renderer for EmDash Portable Text image blocks.
+ *
+ * The migration seed stores PT images as `asset.$media`, while entries saved by
+ * EmDash Admin can come back as `_ref`/`id`/`src`/`url` media references.  The
+ * stock PT renderer expects the resolved reference shape, so this compatibility
+ * component accepts both without moving images out of their Portable Text order.
+ */
+import { resolveMediaUrl } from "@components/media";
+
+interface Props {
+  node: Record<string, any>;
+  class?: string;
+}
+
+const { node, class: className } = Astro.props;
+const isRecord = (value: unknown): value is Record<string, any> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const positiveNumber = (value: unknown) =>
+  typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+const nonEmptyString = (value: unknown) =>
+  typeof value === "string" && value.trim() ? value.trim() : undefined;
+
+const asset = isRecord(node?.asset) ? node.asset : {};
+const seededMedia = isRecord(asset.$media) ? asset.$media : null;
+const media = seededMedia ?? asset;
+const mediaMeta = isRecord(media.meta) ? media.meta : {};
+const assetMeta = isRecord(asset.meta) ? asset.meta : {};
+
+const directMediaValue = seededMedia ?? asset;
+const resolvedByAdapter = resolveMediaUrl(node) ?? resolveMediaUrl(directMediaValue);
+const storageKey =
+  nonEmptyString(mediaMeta.storageKey) ??
+  nonEmptyString(assetMeta.storageKey);
+const resolvePublic = Astro.locals.emdash?.getPublicMediaUrl;
+const src =
+  (storageKey && resolvePublic ? resolvePublic(storageKey) : undefined) ??
+  resolvedByAdapter;
+
+const alt =
+  nonEmptyString(node.alt) ??
+  nonEmptyString(media.alt) ??
+  nonEmptyString(asset.alt) ??
+  "";
+const title = nonEmptyString(node.title) ?? nonEmptyString(media.title);
+const caption = nonEmptyString(node.caption);
+const originalWidth = positiveNumber(node.width) ?? positiveNumber(media.width) ?? positiveNumber(asset.width);
+const originalHeight = positiveNumber(node.height) ?? positiveNumber(media.height) ?? positiveNumber(asset.height);
+const displayWidth = positiveNumber(node.displayWidth);
+const displayHeight = positiveNumber(node.displayHeight);
+
+let width = displayWidth ?? originalWidth;
+let height = displayHeight ?? originalHeight;
+if (displayWidth && !displayHeight && originalWidth && originalHeight) {
+  height = Math.round(displayWidth * originalHeight / originalWidth);
+} else if (displayHeight && !displayWidth && originalWidth && originalHeight) {
+  width = Math.round(displayHeight * originalWidth / originalHeight);
+}
+
+const alignment = nonEmptyString(node.alignment);
+const alignmentClass = alignment ? `emdash-image--align-${alignment}` : undefined;
+---
+
+{src && (
+  <figure class:list={["emdash-image", "portable-content-image", alignmentClass, className]}>
+    <img
+      src={src}
+      alt={alt}
+      title={title}
+      width={width}
+      height={height}
+      loading="lazy"
+      decoding="async"
+    />
+    {caption && <figcaption>{caption}</figcaption>}
+  </figure>
+)}
+
+<style>
+  .portable-content-image { margin: 1.5rem 0; }
+  .portable-content-image img { display: block; width: auto; max-width: 100%; height: auto; }
+  .portable-content-image figcaption { margin-top: .5rem; text-align: center; }
+  .portable-content-image.emdash-image--align-center { width: fit-content; max-width: 100%; margin-inline: auto; }
+  .portable-content-image.emdash-image--align-left,
+  .portable-content-image.emdash-image--align-right { width: fit-content; max-width: 50%; }
+  .portable-content-image.emdash-image--align-left { float: left; margin: 0 1.5rem 1rem 0; }
+  .portable-content-image.emdash-image--align-right { float: right; margin: 0 0 1rem 1.5rem; }
+  .portable-content-image.emdash-image--align-wide,
+  .portable-content-image.emdash-image--align-full { width: 100%; }
+  @media (max-width: 640px) {
+    .portable-content-image.emdash-image--align-left,
+    .portable-content-image.emdash-image--align-right {
+      float: none;
+      width: 100%;
+      max-width: 100%;
+      margin-inline: 0;
+    }
+  }
+</style>

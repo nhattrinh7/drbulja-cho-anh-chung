@@ -1,0 +1,198 @@
+---
+import { decodeSlug, getEmDashEntry, getSection, getTranslations } from "emdash";
+import Base from "@layouts/Base.astro";
+import { toPostCardProps } from "@components/post";
+import { loadListing } from "@queries/listing";
+import { loadMappedTermVariants, loadTerm, loadTermLocaleVariants } from "@queries/term";
+import TaxonomyArchive from "@site/compositions/TaxonomyArchive.astro";
+import ScientificCategoryArchive from "@site/compositions/ScientificCategoryArchive.astro";
+import { archiveCopyFromSection } from "@site/config/archive-copy";
+import { createDateFormatter, DEFAULT_SITE_LOCALE, resolveSiteLocale, SITE_LOCALES } from "@site/config/locale";
+import { getSiteMessages } from "@site/config/messages";
+import { taxonomyTranslationLocaleLinks } from "@site/config/locale-navigation";
+import { entryHref, localizePublicHref, publicHrefPathname, isCanonicalPublicPath, termHref, toTermLinks, translationHref } from "@site/config/url-policy";
+
+const locale = resolveSiteLocale(Astro.currentLocale);
+const messages = getSiteMessages(locale);
+const formatDate = createDateFormatter(locale);
+const slug = decodeSlug(Astro.params.slug);
+
+if (!slug) return new Response(null, { status: 404 });
+
+const {
+	term,
+	error: termError,
+	cacheHint: termCacheHint,
+} = await loadTerm("category", slug, { locale });
+
+if (termError) {
+	console.error(`[category:${locale}:${slug}] Failed to load term:`, termError);
+	return new Response("Unable to load category", { status: 500 });
+}
+
+if (!term) return new Response(null, { status: 404 });
+
+const cursor = Astro.url.searchParams.get("cursor") || undefined;
+const categoryHref = termHref("category", term, locale);
+const canonicalPathname = publicHrefPathname(categoryHref);
+if (!isCanonicalPublicPath(Astro.originPathname, canonicalPathname)) {
+  return Astro.redirect(`${categoryHref}${Astro.url.search}`, 308);
+}
+const canonical = new URL(categoryHref, Astro.url.origin).toString();
+
+const [listing, archiveSection, termVariantsResult] = await Promise.all([
+loadListing("posts", {
+	locale,
+	where: { category: term.slug },
+	orderBy: { published_at: "desc" },
+	limit: 20,
+	cursor,
+	includeTerms: ["category", "tag"],
+}),
+getSection(`archive-${term.slug}`),
+loadTermLocaleVariants("category", term.translationGroup ?? term.id, SITE_LOCALES),
+]);
+
+if (listing.error) {
+	console.error(
+		`[category:${locale}:${term.slug}] Failed to load posts:`,
+		listing.error,
+	);
+	return new Response("Unable to load category", { status: 500 });
+}
+
+if (Astro.cache?.enabled) {
+	Astro.cache.set(termCacheHint);
+	Astro.cache.set(listing.cacheHint);
+	for (const hint of termVariantsResult.cacheHints) Astro.cache.set(hint);
+}
+
+const postCards = listing.entries.map((post) =>
+	toPostCardProps(post, {
+		href: entryHref("posts", post, locale),
+		categories: toTermLinks(
+			"category",
+			listing.getTerms("category", post.data.id),
+			locale,
+		),
+		tags: toTermLinks(
+			"tag",
+			listing.getTerms("tag", post.data.id),
+			locale,
+		),
+		formatDate,
+	}),
+);
+
+if (termVariantsResult.error) {
+	console.error(`[category:${locale}:${term.slug}] Failed to resolve term translations:`, termVariantsResult.error);
+}
+const localeLinks = termVariantsResult.error
+	? []
+	: taxonomyTranslationLocaleLinks("category", termVariantsResult.variants, locale, messages.shell.localeNames);
+
+const archiveCopy = locale === DEFAULT_SITE_LOCALE ? archiveCopyFromSection(archiveSection?.content) : {};
+const firstPageHref = cursor ? categoryHref : undefined;
+const nextPageHref = listing.nextCursor
+	? `${categoryHref}?cursor=${encodeURIComponent(listing.nextCursor)}`
+	: undefined;
+
+const defaultVariantSlug = termVariantsResult.variants.find((variant) => variant.locale === DEFAULT_SITE_LOCALE)?.slug ?? term.slug;
+const scientificPage = (["researches", "workshops", "patents", "tutorials", "solutions"] as const).find((page) => page === defaultVariantSlug) ?? null;
+
+let scientificClosingHrefs: { patents: string; about: string; contact: string } | undefined;
+if (scientificPage === "researches") {
+  const [patentVariantResult, sourceAboutResult] = await Promise.all([
+    locale === DEFAULT_SITE_LOCALE
+      ? Promise.resolve({ items: [], cacheHints: [], error: undefined as Error | undefined })
+      : loadMappedTermVariants("category", ["patents"], DEFAULT_SITE_LOCALE, locale),
+    getEmDashEntry("pages", "about", { locale: DEFAULT_SITE_LOCALE }),
+  ]);
+
+  if (Astro.cache?.enabled) {
+    for (const hint of patentVariantResult.cacheHints) Astro.cache.set(hint);
+    Astro.cache.set(sourceAboutResult.cacheHint);
+  }
+
+  if (patentVariantResult.error) {
+    console.error(`[category:${locale}:${term.slug}] Failed to resolve Patents navigation target:`, patentVariantResult.error);
+  }
+
+  const patentTarget = patentVariantResult.items[0]?.target;
+  const patentsHref = patentTarget
+    ? termHref("category", patentTarget, locale)
+    : termHref("category", { slug: "patents" }, locale);
+
+  let aboutHref = entryHref(
+    "pages",
+    sourceAboutResult.entry ?? { id: "about", data: { slug: "about" } },
+    DEFAULT_SITE_LOCALE,
+  );
+
+  if (sourceAboutResult.error) {
+    console.error(`[category:${locale}:${term.slug}] Failed to load About identity:`, sourceAboutResult.error);
+  } else if (locale !== DEFAULT_SITE_LOCALE && sourceAboutResult.entry && !sourceAboutResult.fallbackLocale) {
+    const aboutTranslations = await getTranslations("pages", sourceAboutResult.entry.data.id);
+    if (aboutTranslations.error) {
+      console.error(`[category:${locale}:${term.slug}] Failed to resolve About translation:`, aboutTranslations.error);
+    } else {
+      const target = aboutTranslations.translations.find(
+        (translation) => translation.locale === locale && translation.status === "published" && translation.slug,
+      );
+      if (target?.slug) aboutHref = translationHref("pages", target.slug, locale);
+    }
+  }
+
+  scientificClosingHrefs = {
+    patents: patentsHref,
+    about: aboutHref,
+    contact: localizePublicHref("/contact", locale),
+  };
+}
+
+const sections = [
+	{
+		kind: "posts" as const,
+		items: postCards,
+		pagination:
+			firstPageHref || nextPageHref
+				? {
+						ariaLabel: messages.taxonomy.category.pagination,
+						firstHref: firstPageHref,
+						nextHref: nextPageHref,
+					}
+				: undefined,
+	},
+];
+---
+
+<Base title={messages.taxonomy.category.title(term.label)} description={messages.taxonomy.category.description(term.label)} {canonical} localeLinksOverride={localeLinks} {scientificPage}>
+	{scientificPage ? (
+		<ScientificCategoryArchive
+			page={scientificPage}
+			{locale}
+			label={term.label}
+			heroTitle={archiveCopy.title}
+			heroIntro={archiveCopy.intro ?? term.description}
+			heroMeta={archiveCopy.meta}
+			posts={postCards}
+			{firstPageHref}
+			{nextPageHref}
+			closingHrefs={scientificClosingHrefs}
+		/>
+	) : (
+		<TaxonomyArchive
+			{locale}
+			taxonomy="category"
+			label={term.label}
+			heroTitle={archiveCopy.title}
+			heroIntro={archiveCopy.intro ?? term.description}
+			heroMeta={archiveCopy.meta}
+			{sections}
+			emptyMessage={messages.taxonomy.category.empty}
+			labels={messages.taxonomy}
+			postLabels={messages.posts}
+			productLabels={messages.products}
+		/>
+	)}
+</Base>
